@@ -174,6 +174,14 @@ Tailscale is installed but does not run until you set it up, so it costs nothing
 
 [`95-tailscale-autostart`](files/etc/uci-defaults/95-tailscale-autostart) runs on first boot and again after every sysupgrade. It keeps Tailscale enabled once its state file exists (the file is kept across sysupgrades), and off otherwise.
 
+mwan3 would otherwise send the router's replies to tailnet peers out the wan, so a phone that uses the router as its Tailscale DNS server or exit node gets no answers. [`90-router-defaults`](files/etc/uci-defaults/90-router-defaults) adds two routing rules (`network.tailscale_rt` and `tailscale_rt6`, priority 900, ahead of mwan3's rules) that look up Tailscale's table 52 for 100.64.0.0/10 and fd7a:115c:a1e0::/48. On a box set up from an older image, add them by hand:
+
+    uci set network.tailscale_rt=rule; uci set network.tailscale_rt.dest='100.64.0.0/10'
+    uci set network.tailscale_rt.lookup='52'; uci set network.tailscale_rt.priority='900'
+    uci set network.tailscale_rt6=rule6; uci set network.tailscale_rt6.dest='fd7a:115c:a1e0::/48'
+    uci set network.tailscale_rt6.lookup='52'; uci set network.tailscale_rt6.priority='900'
+    uci commit network; /etc/init.d/network reload
+
 ## Fan and RTC battery
 
 Settings in this section go in `/boot/config.txt`, which lives on the boot partition rather than the overlay. So a factory reset keeps them, and a sysupgrade with keep settings carries them over. A fresh flash or `sysupgrade -n` replaces `config.txt` with the image's. To make a setting part of the image, add the line to the `for line in ...` list in [`build.sh`](build.sh) that appends to `config.txt`.
