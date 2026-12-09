@@ -66,19 +66,6 @@ uci set network.wwan=interface
 uci set network.wwan.proto='wwan'
 uci set network.wwan.metric='40'
 
-# --- Tailscale: route replies to tailnet peers through tailscale0 ---
-# mwan3 marks connections to the router's tailnet IP (not in its connected set)
-# and its table sends the replies out the wan, so tailnet clients using the
-# router as DNS server or exit node get no answers. Look up Tailscale's own
-# table 52 first; with Tailscale stopped the table is empty and this is a no-op.
-uci set network.tailscale_rt=rule
-uci set network.tailscale_rt.dest='100.64.0.0/10'
-uci set network.tailscale_rt.lookup='52'
-uci set network.tailscale_rt.priority='900'
-uci set network.tailscale_rt6=rule6
-uci set network.tailscale_rt6.dest='fd7a:115c:a1e0::/48'
-uci set network.tailscale_rt6.lookup='52'
-uci set network.tailscale_rt6.priority='900'
 uci commit network
 
 # --- DHCP: IPv4 server on lan only ---

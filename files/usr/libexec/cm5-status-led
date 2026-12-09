@@ -5,7 +5,8 @@
 #   internet through wan            -> green on with the wan link, blinking with wan traffic
 #   internet through a backup only  -> green blinking with that uplink's traffic
 #   no internet on any uplink       -> red fast blink
-# Called from /etc/hotplug.d/iface/99-cm5-status-led and once after boot.
+# The uplink is the first one mwan3 has marked online, the state its policy routes
+# by. Called from /etc/hotplug.d/iface/99-cm5-status-led and once after boot.
 
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 GREEN=/sys/class/leds/ACT
@@ -17,7 +18,7 @@ lock /var/run/cm5-status-led.lock
 
 active=""
 for iface in wan wanusb wanusbeth wwan; do
-	[ "$(cat "/var/run/mwan3track/$iface/STATUS" 2>/dev/null)" = online ] || continue
+	[ "$(cat "/var/run/mwan3/iface_state/$iface" 2>/dev/null)" = online ] || continue
 	active="$iface"
 	break
 done
@@ -29,7 +30,8 @@ if [ -n "$active" ]; then
 	if [ -n "$dev" ]; then
 		echo netdev > "$GREEN/trigger"
 		echo "$dev" > "$GREEN/device_name"
-		echo 1 > "$GREEN/link"
+		# link lights the LED while the cable is up: wan only, backups just blink
+		if [ "$active" = wan ]; then echo 1 > "$GREEN/link"; else echo 0 > "$GREEN/link"; fi
 		echo 1 > "$GREEN/tx"
 		echo 1 > "$GREEN/rx"
 	else

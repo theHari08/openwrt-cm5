@@ -1,3 +1,6 @@
+# initial_state offline: an uplink only carries traffic after 'up' good probes, via a
+# connected event that flushes conntrack. With 'online' a replug marks it online at
+# ifup, mwan3track's first event is skipped (FIRSTCONNECT) and flows stay on the backup.
 
 config globals 'globals'
 	option mmx_mask '0x3F00'
@@ -12,6 +15,7 @@ config interface 'wan'
 	option interval '5'
 	option down '3'
 	option up '3'
+	option initial_state 'offline'
 	list flush_conntrack 'connected'
 	list flush_conntrack 'disconnected'
 
@@ -25,6 +29,7 @@ config interface 'wanusb'
 	option interval '5'
 	option down '3'
 	option up '3'
+	option initial_state 'offline'
 
 config interface 'wanusbeth'
 	option enabled '1'
@@ -36,6 +41,7 @@ config interface 'wanusbeth'
 	option interval '5'
 	option down '3'
 	option up '3'
+	option initial_state 'offline'
 
 config interface 'wwan'
 	option enabled '1'
@@ -47,6 +53,7 @@ config interface 'wwan'
 	option interval '5'
 	option down '3'
 	option up '3'
+	option initial_state 'offline'
 
 config member 'wan_m1'
 	option interface 'wan'

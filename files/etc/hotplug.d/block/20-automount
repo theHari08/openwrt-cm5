@@ -27,14 +27,21 @@ automount_name() {
 	case "$name" in
 	.*) name="_$name" ;;
 	esac
-	echo "$name"
+	printf '%s\n' "$name"
+}
+
+# exact match in /proc/mounts on source $1 and target $2; an empty one matches any
+automount_mounted() {
+	awk -v d="$1" -v m="$2" '(d == "" || $1 == d) && (m == "" || $2 == m) { f = 1 } END { exit !f }' /proc/mounts
 }
 
 # an empty, unmounted directory is free: /mnt is on flash, so a power cut can
-# leave the directory of an earlier mount behind
+# leave the directory of an earlier mount behind. A path recorded for a drive
+# that is not mounted yet is taken, as add releases the lock before it mounts.
 automount_in_use() {
 	[ -e "$1" ] || return 1
-	[ -d "$1" ] && ! grep -q " $1 " /proc/mounts && [ -z "$(ls -A "$1")" ] && return 1
+	cat "$STATE"/mnt.* 2>/dev/null | grep -qxF "$1" && return 0
+	[ -d "$1" ] && ! automount_mounted "" "$1" && [ -z "$(ls -A "$1")" ] && return 1
 	return 0
 }
 
@@ -52,7 +59,7 @@ automount_free() {
 automount_add() {
 	local disk kind partn info type label fstype opts name idx mp
 
-	grep -q "^/dev/$DEVNAME " /proc/mounts && return 0
+	automount_mounted "/dev/$DEVNAME" "" && return 0
 
 	if [ "$DEVTYPE" = partition ]; then
 		disk="$(basename "$(readlink -f "/sys/class/block/$DEVNAME/..")")"
@@ -73,6 +80,8 @@ automount_add() {
 	ntfs) fstype=ntfs3; opts=noatime ;;
 	*) return 0 ;;
 	esac
+	# untrusted removable drives: no setuid files or device nodes, scripts still run
+	opts="nosuid,nodev,$opts"
 
 	mkdir -p "$STATE"
 	lock "$STATE.lock"
@@ -112,18 +121,23 @@ automount_add() {
 automount_remove() {
 	local mp idx
 
+	mkdir -p "$STATE"
+	lock "$STATE.lock"
 	mp="$(cat "$STATE/mnt.$DEVNAME" 2>/dev/null)"
 	if [ -n "$mp" ]; then
-		grep -q " $mp " /proc/mounts && umount -l "$mp"
+		# only if this drive still holds the mount, not a later drive at the same path
+		if automount_mounted "/dev/$DEVNAME" "$mp"; then
+			umount -l "$mp" && logger -t automount "unmounted $mp"
+		fi
 		rmdir "$mp" 2>/dev/null
 		rm -f "$STATE/mnt.$DEVNAME"
-		logger -t automount "unmounted $mp"
 	fi
 
 	if [ "$DEVTYPE" = disk ] && [ -f "$STATE/disk.$DEVNAME" ]; then
 		idx="$(cat "$STATE/disk.$DEVNAME")"
 		rm -f "$STATE/disk.$DEVNAME" "$STATE/usb$idx"
 	fi
+	lock -u "$STATE.lock"
 }
 
 case "$DEVTYPE" in

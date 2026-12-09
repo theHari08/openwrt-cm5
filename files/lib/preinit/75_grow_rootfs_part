@@ -86,6 +86,16 @@ grow_rootfs_part() {
 
 	partx -u -n "$partn" "/dev/$disk" 2>/dev/null
 	grow_rootfs_log "kernel now sees $(cat "$sys/size") sectors for /dev/$part"
+
+	# With the old size still in the kernel, mount_root would create the overlay
+	# at the old size and later boots would skip the grow, as the MBR already
+	# fits. Reboot once: the kernel then reads the new MBR, and the size checks
+	# above (newsize <= size + 131072) make this hook return before it gets here.
+	if [ "$(cat "$sys/size")" != "$newsize" ]; then
+		grow_rootfs_log "kernel did not take the new size, rebooting once"
+		sync
+		reboot -f
+	fi
 }
 
 boot_hook_add preinit_main grow_rootfs_part

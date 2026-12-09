@@ -7,7 +7,7 @@ Custom [OpenWrt](https://openwrt.org/) image for the [Waveshare CM5-DUAL-ETH-BOX
 | Setting | Default |
 | --- | --- |
 | lan | eth1 (2.5GbE, RTL8156 on internal USB), br-lan 192.168.50.1/24, DHCP .100-.249 |
-| wan | eth0 (1GbE, RP1), DHCP client, [mwan3](https://openwrt.org/docs/guide-user/network/wan/multiwan/mwan3) primary |
+| wan | eth0 (1GbE, RP1), DHCP client, [mwan3](https://openwrt.org/docs/guide-user/network/wan/multiwan/mwan3) primary. It carries traffic about 10-15 s after the link comes up, once mwan3 has seen the internet (see [Backup uplinks](#backup-uplinks)) |
 | Backup uplinks | Used by mwan3 in this order when wan has no internet: `wanusb` = usb0 (Android USB tethering), `wanusbeth` = eth2 (iPhone USB tethering, a USB Ethernet adapter or an LTE stick in HiLink mode), `wwan` = an LTE modem in QMI or MBIM mode. See [Backup uplinks](#backup-uplinks) |
 | IPv6 | Off: wan6 exists with `auto=0`, no RA/DHCPv6 on lan |
 | Firewall | Normal router: wan, wan6 and all backup uplinks NATed, inbound rejected; manage from lan only |
@@ -26,7 +26,7 @@ Custom [OpenWrt](https://openwrt.org/) image for the [Waveshare CM5-DUAL-ETH-BOX
 | Boot config | Wi-Fi and Bluetooth disabled ([`dtoverlay`](https://www.raspberrypi.com/documentation/computers/config_txt.html)), M.2 slot at PCIe Gen3 as in the [Waveshare NVMe guide](https://docs.waveshare.com/CM5-DUAL-ETH-BOX-B-Tutorials-NVMe), the CM5's USB 2.0 OTG controller in host mode (`dtoverlay=dwc2,dr_mode=host`), and the PWM fan header on (`dtparam=cooling_fan=on`) |
 | USB ports | The blue USB 3.0 port is on the RP1's first USB controller. The 2.5GbE NIC (eth1) is soldered to the second one. The black USB 2.0 port is wired through a USB switch to the CM5's own USB 2.0 OTG controller, which is also what the USB-C port uses for flashing in BOOT mode. OpenWrt leaves that controller off, so the image turns it on in host mode with `kmod-usb-dwc2`. Without that, the black port gives no power and sees nothing |
 | Power button | A short press of PSW does a clean poweroff; a press while off powers on |
-| Storage | [`75_grow_rootfs_part`](files/lib/preinit/75_grow_rootfs_part) grows partition 2 to the end of the eMMC before the overlay is created, so the f2fs overlay spans the whole eMMC (about 29 GB on a 32 GB CM5) |
+| eMMC overlay | [`75_grow_rootfs_part`](files/lib/preinit/75_grow_rootfs_part) grows partition 2 to the end of the eMMC before the overlay is created, so the f2fs overlay spans the whole eMMC (about 29 GB on a 32 GB CM5). If the kernel does not pick up the new size, the hook reboots once |
 
 The router defaults are set by [`90-router-defaults`](files/etc/uci-defaults/90-router-defaults), a [uci-defaults](https://openwrt.org/docs/guide-developer/uci-defaults) script. [`03_cm5_network`](files/etc/board.d/03_cm5_network) describes eth1 as lan and eth0 as wan in `/etc/board.json`, which LuCI's port status reads. The failover policy is in [`files/etc/config/mwan3`](files/etc/config/mwan3).
 
@@ -84,11 +84,15 @@ Each run does the following:
 In LuCI, go to System -> Backup / Flash Firmware and flash `out/*-squashfs-sysupgrade.img.gz`. Or use the [sysupgrade command line](https://openwrt.org/docs/guide-user/installation/sysupgrade.cli) from the PC:
 
     scp -O out/*-sysupgrade.img.gz root@192.168.50.1:/tmp/up.img.gz
-    ssh root@192.168.50.1 'sha256sum /tmp/up.img.gz; sysupgrade -T /tmp/up.img.gz && sysupgrade /tmp/up.img.gz'
+    ssh root@192.168.50.1 sha256sum /tmp/up.img.gz
 
-Compare the checksum with `out/sha256sums`. `sysupgrade -n` discards settings. The message "Partition layout has changed. Full image will be written." is expected: the grow hook runs again before your settings are restored.
+Compare the checksum with the one for this file in `out/sha256sums`. Only if they match, run:
 
-OpenWrt runs uci-defaults scripts again after a sysupgrade that keeps settings. [`90-router-defaults`](files/etc/uci-defaults/90-router-defaults) sets `system.@system[0].cm5router_defaults=1` the first time it runs, and does nothing if that marker is already set. So an upgrade never resets your LAN, SSH or other settings. The flip side is that new defaults in a newer image only reach an existing box after a factory reset, or if you add them by hand.
+    ssh root@192.168.50.1 'sysupgrade -T /tmp/up.img.gz && sysupgrade /tmp/up.img.gz'
+
+`sysupgrade -n` discards settings. The message "Partition layout has changed. Full image will be written." is expected: the grow hook runs again before your settings are restored.
+
+OpenWrt runs uci-defaults scripts again after a sysupgrade that keeps settings. [`90-router-defaults`](files/etc/uci-defaults/90-router-defaults) sets `system.@system[0].cm5router_defaults=1` the first time it runs, and does nothing if that marker is already set. So an upgrade never resets your LAN, SSH or other settings. The flip side is that new defaults in a newer image only reach an existing box after a factory reset, or if you add them by hand. The exception is [`91-tailscale-routing`](files/etc/uci-defaults/91-tailscale-routing), which only adds what is missing and so runs safely on every upgrade.
 
 ### Fresh flash over USB (erases the eMMC)
 
@@ -132,18 +136,18 @@ The eMMC is a new `usb` disk whose size matches your CM5's eMMC (16, 32 or 64 GB
 2. **SSH is off by default.** To use it, go to System -> Administration -> SSH Access, tick **Enable Instance**, then Save & Apply. Add your public key under SSH-Keys, and consider turning off password login once the key works.
 3. **HTTPS is optional.** LuCI serves plain HTTP by default. To force HTTPS, go to System -> Administration -> HTTP(S) Access and tick **Redirect to HTTPS**. The certificate is self-signed, so the browser warns once.
 4. If you use SSH and your PC knew an older host key, run `ssh-keygen -R 192.168.50.1`. The key changes after a fresh flash, `sysupgrade -n` or a factory reset.
-5. Check that `dmesg | grep grow_rootfs` shows the grow, `df -h /overlay` shows almost the whole eMMC, and `mwan3 interfaces` shows wan online. Status -> Overview in LuCI shows the same.
+5. Check that `dmesg | grep grow_rootfs` shows the grow, `df -h /overlay` shows almost the whole eMMC, and `mwan3 interfaces` shows wan online (it takes 10-15 s after the link comes up). Status -> Overview in LuCI shows the same.
 6. Optional: set up SQM in Network -> SQM QoS. Set download and upload to about 90% of your real line speed, tick Enable, then Save & Apply.
 
 ## Backup uplinks
 
-When wan stops reaching the internet, mwan3 moves traffic to the first backup uplink that is online and moves it back when wan recovers. It checks each uplink by pinging 1.1.1.1, 8.8.8.8 and 9.9.9.9 every 5 seconds. Each time wan goes offline or comes back, the router clears its connection table (`flush_conntrack`), so open connections reconnect straight away over the uplink now in use instead of hanging on the old one. A video call or download in progress restarts once at that moment. Status -> MultiWAN Manager in LuCI shows which uplink is in use. More on USB uplinks in the OpenWrt wiki: [smartphone USB tethering](https://openwrt.org/docs/guide-user/network/wan/smartphone.usb.tethering) and [WWAN](https://openwrt.org/docs/guide-user/network/wan/wwan/start).
+When wan stops reaching the internet, mwan3 moves traffic to the first backup uplink that is online and moves it back when wan recovers. It checks each uplink by pinging 1.1.1.1, 8.8.8.8 and 9.9.9.9 every 5 seconds. Every uplink starts offline (`initial_state 'offline'`) and is marked online only after 3 good checks in a row, so a replugged wan carries traffic again about 10-15 s after the link comes up, and a link that has DHCP but no internet never gets traffic. Each time wan goes offline or comes back, the router clears its connection table (`flush_conntrack`), so open connections reconnect straight away over the uplink now in use instead of hanging on the old one. A video call or download in progress restarts once at that moment. Status -> MultiWAN Manager in LuCI shows which uplink is in use. More on USB uplinks in the OpenWrt wiki: [smartphone USB tethering](https://openwrt.org/docs/guide-user/network/wan/smartphone.usb.tethering) and [WWAN](https://openwrt.org/docs/guide-user/network/wan/wwan/start).
 
 | Uplink | Device | What to plug in | Setup |
 | --- | --- | --- | --- |
 | `wanusb` | usb0 | Android phone | Connect it by USB and turn on USB tethering |
 | `wanusbeth` | eth2 | iPhone, a USB Ethernet adapter, or an LTE stick in HiLink/router mode | iPhone: turn on Personal Hotspot, connect by USB, unlock it and tap **Trust**. `usbmuxd` pairs it and the pairing is kept across reboots and sysupgrades. Adapters and HiLink sticks need nothing |
-| `wwan` | wwan0 | LTE modem in QMI or MBIM mode | Auto-detected. If the carrier needs an APN or the SIM has a PIN, run `uci set network.wwan.apn='your.apn'` (and `network.wwan.pincode`), then `uci commit network; ifup wwan`. LuCI shows the `wwan` protocol as unsupported, but you can switch the interface to the QMI or MBIM protocol there and fill in the APN |
+| `wwan` | wwan0 | LTE modem in QMI or MBIM mode | Auto-detected. An MBIM modem always needs an APN (`umbim` fails with `NO_APN` while `network.wwan.apn` is empty); QMI may work without one. For the APN, or if the SIM has a PIN, run `uci set network.wwan.apn='your.apn'` (and `network.wwan.pincode`), then `uci commit network; ifup wwan`. LuCI shows the `wwan` protocol as unsupported, but you can switch the interface to the QMI or MBIM protocol there and fill in the APN |
 
 eth2 is the next free Ethernet name. If you plug in more than one USB Ethernet device, only the one that comes up as eth2 is used as a backup uplink. See the [QMI/MBIM dongle guide](https://openwrt.org/docs/guide-user/network/wan/wwan/ltedongle) for modems that start in USB storage mode (`usb-modeswitch` is included).
 
@@ -158,10 +162,10 @@ eth2 is the next free Ethernet name. If you plug in more than one USB Ethernet d
 | USB drive with no label but a GPT partition name | `/mnt/<partition name>` |
 | USB drive with neither | `/mnt/usb0`, `/mnt/usb1`, ... in the order they are plugged in; further partitions on the same drive at `/mnt/usb0-2`, ... |
 
-Supported filesystems are ext2/3/4, f2fs, FAT, exFAT and NTFS. Anything else, including an empty or unformatted drive, is left alone, and so is the eMMC.
+Supported filesystems are ext2/3/4, f2fs, FAT, exFAT and NTFS. They are mounted with `noatime,nosuid,nodev`: setuid files and device nodes on a drive do nothing, while scripts and programs on it still run. Anything else, including an empty or unformatted drive, is left alone, and so is the eMMC.
 
 - **Give your USB drives a label.** A label travels with the drive, so it gets the same path every time, in either USB port and whatever else is plugged in. Set the label when formatting the drive on a PC, or rename the drive in the PC's file manager. Characters other than letters, digits, `.`, `_` and `-` become `_` (`My Photos` is mounted at `/mnt/My_Photos`). If two drives share a label, the second one gets `-2` (`/mnt/Backup-2`). `/mnt/nvme` never changes, since the box has only one M.2 slot.
-- **Unlabelled drives follow plug-in order.** Without a label or partition name, the same stick can be `usb0` today and `usb1` after a reboot. That is fine for copying files. For anything that depends on the path, label the drive, or add a mount point by UUID in LuCI (System -> Mount Points). A drive with an enabled mount point there is mounted by OpenWrt's `block-mount` instead and left alone here.
+- **Unlabelled drives follow plug-in order.** Without a label or partition name, the same stick can be `usb0` today and `usb1` after a reboot. That is fine for copying files. For anything that depends on the path, label the drive, or add a mount point by UUID in LuCI (System -> Mount Points). A drive with an enabled mount point there is mounted by OpenWrt's `block-mount` instead and left alone here, so that is also the place for per-drive options such as `ro`, `uid`/`gid` or `umask`.
 - **Unmount before unplugging** to avoid losing data: `umount /mnt/Backup`, or the Unmount button in System -> Mount Points.
 - `logread | grep automount` shows what was mounted or skipped.
 
@@ -174,13 +178,12 @@ Tailscale is installed but does not run until you set it up, so it costs nothing
 
 [`95-tailscale-autostart`](files/etc/uci-defaults/95-tailscale-autostart) runs on first boot and again after every sysupgrade. It keeps Tailscale enabled once its state file exists (the file is kept across sysupgrades), and off otherwise.
 
-mwan3 would otherwise send the router's replies to tailnet peers out the wan, so a phone that uses the router as its Tailscale DNS server or exit node gets no answers. [`90-router-defaults`](files/etc/uci-defaults/90-router-defaults) adds two routing rules (`network.tailscale_rt` and `tailscale_rt6`, priority 900, ahead of mwan3's rules) that look up Tailscale's table 52 for 100.64.0.0/10 and fd7a:115c:a1e0::/48. On a box set up from an older image, add them by hand:
+mwan3 would otherwise send the router's replies to tailnet peers out the wan, so a phone that uses the router as its Tailscale DNS server or exit node gets no answers. [`91-tailscale-routing`](files/etc/uci-defaults/91-tailscale-routing) adds two routing rules (`network.tailscale_rt` and `tailscale_rt6`, priority 900, ahead of mwan3's rules) that look up Tailscale's table 52 for 100.64.0.0/10 and fd7a:115c:a1e0::/48. They are added on first boot and on every sysupgrade, but only if missing. To remove them: `uci delete network.tailscale_rt; uci delete network.tailscale_rt6; uci commit network; /etc/init.d/network reload`. The next sysupgrade adds them back.
 
-    uci set network.tailscale_rt=rule; uci set network.tailscale_rt.dest='100.64.0.0/10'
-    uci set network.tailscale_rt.lookup='52'; uci set network.tailscale_rt.priority='900'
-    uci set network.tailscale_rt6=rule6; uci set network.tailscale_rt6.dest='fd7a:115c:a1e0::/48'
-    uci set network.tailscale_rt6.lookup='52'; uci set network.tailscale_rt6.priority='900'
-    uci commit network; /etc/init.d/network reload
+A fresh image does not let tailnet peers use the router yet:
+
+- **Firewall:** allow Tailscale traffic first. In LuCI's Tailscale page (Services), use **Auto Configure Firewall** (label may differ by version), or create a `tailscale` zone for `tailscale0` with input and forward rules. For an exit node, that zone also needs forwarding to wan.
+- **DNS for tailnet peers:** dnsmasq answers only local subnets by default (`localservice '1'`), so it refuses tailnet peers. To use the router as their DNS server, run `uci set dhcp.@dnsmasq[0].localservice='0'; uci commit dhcp; /etc/init.d/dnsmasq restart`. The firewall still blocks DNS from the wan. Or keep `localservice` and list the interfaces in `option interface` (not tested here).
 
 ## Fan and RTC battery
 
@@ -198,7 +201,7 @@ The fan header is on by default (`dtparam=cooling_fan=on` and the `pwm-fan` driv
 
 The CM5 has a real-time clock, which OpenWrt uses as `/dev/rtc0`. Without a battery, the clock resets whenever power is removed. At boot, `dmesg | grep rtc` then shows 1970, and the time stays wrong until NTP sets it once an uplink is up.
 
-[`20-rtc`](files/etc/hotplug.d/ntp/20-rtc) saves the time to the RTC every time NTP reports a valid time. OpenWrt's `sysfixtime` otherwise writes it only at a clean shutdown. With a battery on the RTC header, the clock is therefore right after a power cut too. Without a battery, the hook is harmless.
+[`20-rtc`](files/etc/hotplug.d/ntp/20-rtc) saves the time to the RTC whenever ntpd gains or changes sync (the `stratum` hotplug event), not on every time update. OpenWrt's `sysfixtime` otherwise writes it only at a clean shutdown. With a battery on the RTC header, the clock is therefore right after a power cut too. Without a battery, the hook is harmless.
 
 - **Rechargeable cell only** (for example a lithium manganese ML-series cell): enable trickle charging in `/boot/config.txt` and reboot. Never enable this for a non-rechargeable coin cell.
 
