@@ -75,23 +75,30 @@ grow_rootfs_part() {
 	fi
 
 	grow_rootfs_log "growing /dev/$part from $size to $newsize sectors"
-	dd if=/tmp/.grow_rootfs of="/dev/$disk" bs=1 seek=$(( off + 12 )) count=4 conv=notrunc 2>/dev/null
+	if ! dd if=/tmp/.grow_rootfs of="/dev/$disk" bs=1 seek=$(( off + 12 )) count=4 conv=notrunc,fsync 2>/dev/null; then
+		grow_rootfs_log "MBR write failed"
+		rm -f /tmp/.grow_rootfs
+		return 0
+	fi
 	rm -f /tmp/.grow_rootfs
-	sync
 
-	if [ "$(grow_rootfs_read_u32 "/dev/$disk" $(( off + 12 )))" != "$newsize" ]; then
+	# read back past the page cache, so the reboot below only happens when the
+	# new size is really on the eMMC (otherwise every boot would write and reboot)
+	if [ "$(dd if="/dev/$disk" bs=512 count=1 iflag=direct 2>/dev/null |
+		dd bs=1 skip=$(( off + 12 )) count=4 2>/dev/null | hexdump -v -e '1/4 "%u"')" != "$newsize" ]; then
 		grow_rootfs_log "MBR write verification failed"
 		return 0
 	fi
 
 	partx -u -n "$partn" "/dev/$disk" 2>/dev/null
-	grow_rootfs_log "kernel now sees $(cat "$sys/size") sectors for /dev/$part"
+	# by name: partx may give the partition a new device number, which drops $sys
+	grow_rootfs_log "kernel now sees $(cat "/sys/class/block/$part/size") sectors for /dev/$part"
 
 	# With the old size still in the kernel, mount_root would create the overlay
 	# at the old size and later boots would skip the grow, as the MBR already
 	# fits. Reboot once: the kernel then reads the new MBR, and the size checks
 	# above (newsize <= size + 131072) make this hook return before it gets here.
-	if [ "$(cat "$sys/size")" != "$newsize" ]; then
+	if [ "$(cat "/sys/class/block/$part/size" 2>/dev/null)" != "$newsize" ]; then
 		grow_rootfs_log "kernel did not take the new size, rebooting once"
 		sync
 		reboot -f

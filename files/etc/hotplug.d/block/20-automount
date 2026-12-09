@@ -39,8 +39,8 @@ automount_mounted() {
 # leave the directory of an earlier mount behind. A path recorded for a drive
 # that is not mounted yet is taken, as add releases the lock before it mounts.
 automount_in_use() {
-	[ -e "$1" ] || return 1
 	cat "$STATE"/mnt.* 2>/dev/null | grep -qxF "$1" && return 0
+	[ -e "$1" ] || return 1
 	[ -d "$1" ] && ! automount_mounted "" "$1" && [ -z "$(ls -A "$1")" ] && return 1
 	return 0
 }

@@ -1,0 +1,25 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Start the uplinks offline in mwan3, so one only carries traffic after its
+# probes pass, via a connected event that flushes conntrack (see
+# /etc/config/mwan3). A sysupgrade that keeps settings keeps the old
+# /etc/config/mwan3, so this adds the option there too. An uplink that already
+# has initial_state set is left as the user has it.
+
+[ -f /etc/config/mwan3 ] || exit 0
+
+changed=0
+for iface in wan wanusb wanusbeth wwan; do
+	[ "$(uci -q get mwan3.$iface)" = interface ] || continue
+	[ -n "$(uci -q get mwan3.$iface.initial_state)" ] && continue
+	uci set mwan3.$iface.initial_state='offline'
+	changed=1
+done
+
+# a failed commit exits non-zero, so OpenWrt keeps this script and retries next boot
+if [ "$changed" = 1 ]; then
+	uci commit mwan3 || exit 1
+fi
+
+exit 0

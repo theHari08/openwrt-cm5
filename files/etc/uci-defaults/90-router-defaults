@@ -149,6 +149,14 @@ if [ -f /etc/config/upnpd ]; then
 	uci commit upnpd
 fi
 
+# --- Tailscale in iptables firewall mode: in nftables mode it adds native nft
+# rules to iptables-nft's mangle table, iptables can no longer read that table,
+# and mwan3 fails to rebuild its chains on later events (failover breaks) ---
+if [ -f /etc/config/tailscale ]; then
+	uci set tailscale.settings.fw_mode='iptables'
+	uci commit tailscale
+fi
+
 uci set system.@system[0].cm5router_defaults='1'
 uci commit system
 

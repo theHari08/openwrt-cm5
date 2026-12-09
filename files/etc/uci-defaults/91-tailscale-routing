@@ -30,6 +30,9 @@ if [ -z "$(uci -q get network.tailscale_rt6)" ]; then
 	changed=1
 fi
 
-[ "$changed" = 1 ] && uci commit network
+# a failed commit exits non-zero, so OpenWrt keeps this script and retries next boot
+if [ "$changed" = 1 ]; then
+	uci commit network || exit 1
+fi
 
 exit 0
