@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Save the system time to the RTC whenever NTP reports a valid time, so a
-# battery-backed RTC is still right after a power cut. OpenWrt's sysfixtime only
-# writes it at a clean shutdown. Harmless without a battery.
+# Save the system time to the RTC when ntpd gains or changes sync (its stratum
+# event, not every periodic update), so a battery-backed RTC is still right
+# after a power cut. OpenWrt's sysfixtime only writes it at a clean shutdown.
+# Harmless without a battery.
 
 [ "$ACTION" = stratum ] || exit 0
 [ -e /dev/rtc0 ] || exit 0

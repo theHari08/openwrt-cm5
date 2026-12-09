@@ -43,7 +43,7 @@ IB="$HERE/imagebuilder-$VERSION"
 
 verify_archive() {
 	[ -f "$DL/$ARCHIVE" ] &&
-		(cd "$DL" && grep " \*\?$ARCHIVE\$" sha256sums | sha256sum -c --status -)
+		(cd "$DL" && awk -v f="$ARCHIVE" '$2 == f || $2 == "*" f' sha256sums | sha256sum -c --status -)
 }
 
 # sha256sums: fetch it with its signature and check it against OpenWrt's keys
@@ -85,13 +85,18 @@ else
 	mkdir -p "$IB.tmp"
 	tar --zstd -xf "$DL/$ARCHIVE" -C "$IB.tmp" --strip-components=1
 	mkdir -p "$IB.tmp/dl" "$IB.tmp/tmp"
+	# an incomplete earlier extraction (no .config) would make mv nest the new one inside it
+	rm -rf "$IB"
 	mv "$IB.tmp" "$IB"
 fi
 
 # Boot partition: Wi-Fi/BT off in hardware, M.2 slot at PCIe Gen3, the CM5's
 # USB 2.0 OTG controller in host mode (drives the box's USB 2.0 Type-A port), and
 # the PWM fan header on (harmless without a fan)
+# config.txt is taken fresh from the verified archive on every build, so a line
+# removed from this list does not stay behind in the cached Image Builder
 CFG="$IB/target/linux/bcm27xx/image/config.txt"
+tar --zstd -xOf "$DL/$ARCHIVE" --wildcards '*/target/linux/bcm27xx/image/config.txt' > "$CFG"
 for line in dtoverlay=disable-wifi-pi5 dtoverlay=disable-bt-pi5 dtparam=pciex1_gen=3 dtoverlay=dwc2,dr_mode=host dtparam=cooling_fan=on; do
 	grep -qx "$line" "$CFG" || echo "$line" >> "$CFG"
 done
@@ -125,6 +130,7 @@ pkg usbmuxd libimobiledevice-utils luci-proto-qmi luci-proto-mbim
 
 # VPN
 pkg kmod-wireguard wireguard-tools luci-proto-wireguard qrencode kmod-tun tailscale luci-app-tailscale-community
+pkg kmod-ipt-nat   # xt_MASQUERADE for Tailscale in iptables mode (see 90-router-defaults)
 
 # storage: automount, filesystems, disk tools
 pkg block-mount kmod-usb-storage kmod-fs-ext4 kmod-fs-exfat kmod-fs-ntfs3 resize2fs parted losetup lsblk

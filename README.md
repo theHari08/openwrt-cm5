@@ -15,7 +15,7 @@ Custom [OpenWrt](https://openwrt.org/) image for the [Waveshare CM5-DUAL-ETH-BOX
 | SSH | Off. Turn it on in LuCI after first boot (see [After installing](#after-installing)) |
 | SQM | [Cake](https://openwrt.org/docs/guide-user/network/traffic-shaping/sqm) set up on eth0 but disabled until you enter your line speeds |
 | Traffic stats | nlbwmon keeps its database in `/etc/nlbwmon` on flash, so per-device usage survives reboots and sysupgrades. It writes once a day and stays small |
-| Traffic totals | vnstat counts daily and monthly traffic on eth0, br-lan and the backup uplinks (usb0, eth2, wwan0), which shows mobile data use. Its database is in `/etc/vnstat` on flash and is kept across sysupgrades. LuCI -> Status -> vnStat Traffic Monitor |
+| Traffic totals | vnstat counts daily and monthly traffic on eth0, br-lan and the backup uplinks (usb0, eth2, wwan0), which shows mobile data use. Its database is in `/etc/vnstat` on flash, saved hourly to spare the eMMC (a power cut loses at most the last hour of counts), and is kept across sysupgrades. LuCI -> Status -> vnStat Traffic Monitor |
 | Statistics graphs | collectd with LuCI -> Statistics: CPU, memory, temperature, storage, interfaces, connections, ping and SQM. Graph data is kept in RAM (`/tmp/rrd`) to spare the eMMC, so the graphs start fresh after a reboot. To keep them, set the data directory to a folder on `/mnt/nvme` in Statistics -> Setup |
 | Wake-on-LAN | Services -> Wake on LAN can wake a device on the lan by its MAC address |
 | DNS | dnsmasq asks Cloudflare (1.1.1.1, 1.0.0.1) as well as the DNS servers the uplink hands out, so names still resolve while a backup uplink is in use |
@@ -176,11 +176,18 @@ Tailscale is installed but does not run until you set it up, so it costs nothing
 1. In LuCI, go to System -> Startup, then Enable and Start `tailscale`. Or over SSH, run `/etc/init.d/tailscale enable && /etc/init.d/tailscale start`.
 2. Run `tailscale up` over SSH and open the login link it prints. The Tailscale page under Services can be used for the rest.
 
-[`95-tailscale-autostart`](files/etc/uci-defaults/95-tailscale-autostart) runs on first boot and again after every sysupgrade. It keeps Tailscale enabled once its state file exists (the file is kept across sysupgrades), and off otherwise.
+[`95-tailscale-autostart`](files/etc/uci-defaults/95-tailscale-autostart) runs on first boot and again after every sysupgrade. It keeps Tailscale enabled once its state file (`tailscale.settings.state_file`) exists, as the file is kept across sysupgrades, and off otherwise. Whether Tailscale is enabled is not itself kept, so to keep it off after a sysupgrade, also delete the state file.
 
 mwan3 would otherwise send the router's replies to tailnet peers out the wan, so a phone that uses the router as its Tailscale DNS server or exit node gets no answers. [`91-tailscale-routing`](files/etc/uci-defaults/91-tailscale-routing) adds two routing rules (`network.tailscale_rt` and `tailscale_rt6`, priority 900, ahead of mwan3's rules) that look up Tailscale's table 52 for 100.64.0.0/10 and fd7a:115c:a1e0::/48. They are added on first boot and on every sysupgrade, but only if missing. To remove them: `uci delete network.tailscale_rt; uci delete network.tailscale_rt6; uci commit network; /etc/init.d/network reload`. The next sysupgrade adds them back.
 
-Tailscale runs in iptables firewall mode (`tailscale.settings.fw_mode='iptables'`, set by [`90-router-defaults`](files/etc/uci-defaults/90-router-defaults)). In its default nftables mode it adds native nft rules to the `ip mangle` table that mwan3 manages through iptables. iptables can then no longer read that table, so every later mwan3 event fails with `iptables-restore: ... Chain already exists` and a failover can no longer switch uplinks. `mwan3 status` showing `table 'mangle' is incompatible` is the sign. On a box set up from an older image: `uci set tailscale.settings.fw_mode='iptables'; uci commit tailscale; /etc/init.d/tailscale restart; /etc/init.d/mwan3 restart`.
+Tailscale runs in iptables firewall mode (`tailscale.settings.fw_mode='iptables'`, set by [`90-router-defaults`](files/etc/uci-defaults/90-router-defaults)). In its default nftables mode it adds native nft rules to the `ip mangle` table that mwan3 manages through iptables. iptables can then no longer read that table, so every later mwan3 event fails with `iptables-restore: ... Chain already exists` and a failover can no longer switch uplinks. `mwan3 status` showing `table 'mangle' is incompatible` is the sign. iptables mode needs `kmod-ipt-nat` (for `MASQUERADE`), which the image includes. On a box set up from an older image, stop Tailscale *before* changing the mode, so that it removes its nftables rules while still in that mode:
+
+    apk add kmod-ipt-nat
+    /etc/init.d/tailscale stop
+    uci set tailscale.settings.fw_mode='iptables'; uci commit tailscale
+    /etc/init.d/tailscale start; /etc/init.d/mwan3 restart
+
+If `logread | grep tailscaled` then shows `RULE_APPEND failed` and `ip route show table 52` is empty, nftables mode left its tables behind: stop Tailscale, check with `nft list table ip nat` (and `ip filter`, `ip6 nat`, `ip6 filter`) that they hold only `ts-*` chains, delete them with `nft delete table ip nat` and so on, and start it again.
 
 A fresh image does not let tailnet peers use the router yet:
 
