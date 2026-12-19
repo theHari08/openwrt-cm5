@@ -10,6 +10,6 @@ esac
 
 case "$ACTION" in
 connected|disconnected|ifup|ifdown)
-	/usr/libexec/cm5-status-led
+	/usr/libexec/cm4-status-led
 	;;
 esac

@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Build the custom OpenWrt squashfs router image for the
-# Waveshare CM5-DUAL-ETH-BOX-B with the official Image Builder.
+# Build the custom OpenWrt squashfs router image for a Raspberry Pi CM4
+# (eMMC) on the Waveshare CM4-DUAL-ETH-MINI with the official Image Builder.
 #
 #   ./build.sh                     build OpenWrt $OPENWRT_VERSION (default below)
 #   ./build.sh 25.12.7             build another OpenWrt release
@@ -35,7 +35,7 @@ for arg in "$@"; do
 	esac
 done
 
-TARGET="bcm27xx/bcm2712"
+TARGET="bcm27xx/bcm2711"
 URL="https://downloads.openwrt.org/releases/$VERSION/targets/$TARGET"
 ARCHIVE="openwrt-imagebuilder-$VERSION-$(echo "$TARGET" | tr / -).Linux-x86_64.tar.zst"
 DL="$HERE/imagebuilder-dl/$VERSION"
@@ -90,14 +90,15 @@ else
 	mv "$IB.tmp" "$IB"
 fi
 
-# Boot partition: Wi-Fi/BT off in hardware, M.2 slot at PCIe Gen3, the CM5's
-# USB 2.0 OTG controller in host mode (drives the box's USB 2.0 Type-A port), and
-# the PWM fan header on (harmless without a fan)
-# config.txt is taken fresh from the verified archive on every build, so a line
-# removed from this list does not stay behind in the cached Image Builder
+# Boot partition: Wi-Fi/BT off, the CM4's USB 2.0 OTG controller in host mode
+# (drives the board's USB 2.0 Type-A port), and the Waveshare board's PWM fan on
+# GPIO19 (harmless without a fan). The board's RTL8111H sits on the CM4's PCIe
+# Gen2 port, which is enabled by default. config.txt is taken fresh from the
+# verified archive on every build, so a line removed from this list does not
+# stay behind in the cached Image Builder
 CFG="$IB/target/linux/bcm27xx/image/config.txt"
 tar --zstd -xOf "$DL/$ARCHIVE" --wildcards '*/target/linux/bcm27xx/image/config.txt' > "$CFG"
-for line in dtoverlay=disable-wifi-pi5 dtoverlay=disable-bt-pi5 dtparam=pciex1_gen=3 dtoverlay=dwc2,dr_mode=host dtparam=cooling_fan=on; do
+for line in dtoverlay=disable-wifi dtoverlay=disable-bt dtoverlay=dwc2,dr_mode=host dtoverlay=pwm-gpio-fan,fan_gpio=19; do
 	grep -qx "$line" "$CFG" || echo "$line" >> "$CFG"
 done
 
@@ -107,15 +108,15 @@ sed -i 's/^CONFIG_TARGET_ROOTFS_EXT4FS=y$/# CONFIG_TARGET_ROOTFS_EXT4FS is not s
 PACKAGES=""
 pkg() { PACKAGES="$PACKAGES $*"; }
 
-# base system, as in OpenWrt's rpi-5 profile
+# base system, as in OpenWrt's rpi-4 profile
 pkg apk-mbedtls base-files bcm27xx-gpu-fw bcm27xx-utils ca-bundle dnsmasq dropbear e2fsprogs firewall4
 pkg fstools libc libgcc libustream-mbedtls logd mkf2fs mtd netifd nftables odhcp6c odhcpd-ipv6only
 pkg partx-utils ppp ppp-mod-pppoe procd-ujail uci uclient-fetch urandom-seed
 
-# hardware: CM5 board, 2.5GbE NIC, power button, USB 2.0 port, fan
-pkg kmod-fs-vfat kmod-hwmon-pwmfan kmod-i2c-bcm2835 kmod-i2c-brcmstb kmod-i2c-designware-platform
+# hardware: CM4 board, RTL8111H PCIe NIC, USB 2.0 port, PWM fan (GPIO19)
+pkg kmod-fs-vfat kmod-hwmon-pwmfan kmod-i2c-bcm2835 kmod-i2c-brcmstb
 pkg kmod-nft-offload kmod-nls-cp437 kmod-nls-iso8859-1 kmod-r8169 kmod-sound-arm-bcm2835 kmod-sound-core
-pkg kmod-spi-bcm2835 kmod-spi-dw-mmio kmod-thermal kmod-usb-hid kmod-usb-net-lan78xx kmod-usb-net-rtl8152
+pkg kmod-spi-bcm2835 kmod-spi-bcm2835-aux kmod-thermal kmod-usb-hid kmod-usb-net-lan78xx kmod-usb-net-rtl8152
 pkg kmod-gpio-button-hotplug kmod-usb-dwc2
 
 # web interface and router features
@@ -153,11 +154,11 @@ pkg -luci-app-attendedsysupgrade
 rm -rf "$HERE/out"
 
 make -C "$IB" image \
-	PROFILE=rpi-5 \
+	PROFILE=rpi-4 \
 	PACKAGES="$(echo $PACKAGES)" \
 	FILES="$HERE/files" \
 	ROOTFS_PARTSIZE=512 \
-	EXTRA_IMAGE_NAME=cm5router \
+	EXTRA_IMAGE_NAME=cm4router \
 	BIN_DIR="$HERE/out"
 
 echo "Built OpenWrt $VERSION images in $HERE/out"

@@ -7,5 +7,5 @@
 START=99
 
 start() {
-	( sleep 90; /usr/libexec/cm5-status-led ) >/dev/null 2>&1 &
+	( sleep 90; /usr/libexec/cm4-status-led ) >/dev/null 2>&1 &
 }

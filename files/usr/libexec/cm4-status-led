@@ -1,12 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Status LED for the CM5-DUAL-ETH-BOX-B, driven by mwan3's uplink tracking:
+# Status LED for the CM4-DUAL-ETH-MINI, driven by mwan3's uplink tracking:
 #   internet through wan            -> green on with the wan link, blinking with wan traffic
 #   internet through a backup only  -> green blinking with that uplink's traffic
 #   no internet on any uplink       -> red fast blink
 # The uplink is the first one mwan3 has marked online, the state its policy routes
-# by. Called from /etc/hotplug.d/iface/99-cm5-status-led and once after boot.
+# by. Called from /etc/hotplug.d/iface/99-cm4-status-led and once after boot.
 
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 GREEN=/sys/class/leds/ACT
@@ -14,7 +14,7 @@ RED=/sys/class/leds/PWR
 
 [ -d "$GREEN" ] && [ -d "$RED" ] || exit 0
 
-lock /var/run/cm5-status-led.lock
+lock /var/run/cm4-status-led.lock
 
 active=""
 for iface in wan wanusb wanusbeth wwan; do
@@ -45,4 +45,4 @@ else
 	echo 100 > "$RED/delay_off"
 fi
 
-lock -u /var/run/cm5-status-led.lock
+lock -u /var/run/cm4-status-led.lock

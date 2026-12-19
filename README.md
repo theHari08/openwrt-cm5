@@ -1,13 +1,13 @@
-# OpenWrt router image for the Waveshare CM5-DUAL-ETH-BOX-B
+# OpenWrt router image for the Waveshare CM4-DUAL-ETH-MINI
 
-Custom [OpenWrt](https://openwrt.org/) image for the [Waveshare CM5-DUAL-ETH-BOX-B](https://docs.waveshare.com/CM5-DUAL-ETH-BOX-B), a Raspberry Pi CM5 with eMMC in a dual-Ethernet box. It targets [bcm27xx/bcm2712](https://openwrt.org/docs/techref/targets/bcm27xx) as a squashfs image and is built with the official [OpenWrt Image Builder](https://openwrt.org/docs/guide-user/additional-software/imagebuilder). [`build.sh`](build.sh) downloads, verifies and extracts the Image Builder, then builds the image.
+Custom [OpenWrt](https://openwrt.org/) image for a Raspberry Pi CM4 with eMMC on the [Waveshare CM4-DUAL-ETH-MINI](https://www.waveshare.com/wiki/CM4-DUAL-ETH-MINI), a dual-Gigabit-Ethernet baseboard. The board's gigabit ports are the CM4's own network port (`eth0`) and an RTL8111H on the CM4's PCIe link (`eth1`). It targets [bcm27xx/bcm2711](https://openwrt.org/docs/techref/targets/bcm27xx) (profile `rpi-4`) as a squashfs image and is built with the official [OpenWrt Image Builder](https://openwrt.org/docs/guide-user/additional-software/imagebuilder). [`build.sh`](build.sh) downloads, verifies and extracts the Image Builder, then builds the image.
 
 ## Defaults (first boot and after every factory reset)
 
 | Setting | Default |
 | --- | --- |
-| lan | eth1 (2.5GbE, RTL8156 on internal USB), br-lan 192.168.50.1/24, DHCP .100-.249 |
-| wan | eth0 (1GbE, RP1), DHCP client, [mwan3](https://openwrt.org/docs/guide-user/network/wan/multiwan/mwan3) primary. It carries traffic about 10-15 s after the link comes up, once mwan3 has seen the internet (see [Backup uplinks](#backup-uplinks)) |
+| lan | eth1 (1GbE, RTL8111H on the CM4's PCIe link; board silk `LAN ETH1`), br-lan 192.168.50.1/24, DHCP .100-.249 |
+| wan | eth0 (1GbE, CM4 network port/GENET; board silk `WAN ETH0`), DHCP client, [mwan3](https://openwrt.org/docs/guide-user/network/wan/multiwan/mwan3) primary. It carries traffic about 10-15 s after the link comes up, once mwan3 has seen the internet (see [Backup uplinks](#backup-uplinks)) |
 | Backup uplinks | Used by mwan3 in this order when wan has no internet: `wanusb` = usb0 (Android USB tethering), `wanusbeth` = eth2 (iPhone USB tethering, a USB Ethernet adapter or an LTE stick in HiLink mode), `wwan` = an LTE modem in QMI or MBIM mode. See [Backup uplinks](#backup-uplinks) |
 | IPv6 | Off: wan6 exists with `auto=0`, no RA/DHCPv6 on lan |
 | Firewall | Normal router: wan, wan6 and all backup uplinks NATed, inbound rejected; manage from lan only |
@@ -16,21 +16,21 @@ Custom [OpenWrt](https://openwrt.org/) image for the [Waveshare CM5-DUAL-ETH-BOX
 | SQM | [Cake](https://openwrt.org/docs/guide-user/network/traffic-shaping/sqm) set up on eth0 but disabled until you enter your line speeds |
 | Traffic stats | nlbwmon keeps its database in `/etc/nlbwmon` on flash, so per-device usage survives reboots and sysupgrades. It writes once a day and stays small |
 | Traffic totals | vnstat counts daily and monthly traffic on eth0, br-lan and the backup uplinks (usb0, eth2, wwan0), which shows mobile data use. Its database is in `/etc/vnstat` on flash, saved hourly to spare the eMMC (a power cut loses at most the last hour of counts), and is kept across sysupgrades. LuCI -> Status -> vnStat Traffic Monitor |
-| Statistics graphs | collectd with LuCI -> Statistics: CPU, memory, temperature, storage, interfaces, connections, ping and SQM. Graph data is kept in RAM (`/tmp/rrd`) to spare the eMMC, so the graphs start fresh after a reboot. To keep them, set the data directory to a folder on `/mnt/nvme` in Statistics -> Setup |
+| Statistics graphs | collectd with LuCI -> Statistics: CPU, memory, temperature, storage, interfaces, connections, ping and SQM. Graph data is kept in RAM (`/tmp/rrd`) to spare the eMMC, so the graphs start fresh after a reboot. To keep them, set the data directory to a folder on a mounted drive in Statistics -> Setup |
 | Wake-on-LAN | Services -> Wake on LAN can wake a device on the lan by its MAC address |
 | DNS | dnsmasq asks Cloudflare (1.1.1.1, 1.0.0.1) as well as the DNS servers the uplink hands out, so names still resolve while a backup uplink is in use |
-| Storage | NVMe and USB drives are mounted automatically: NVMe at `/mnt/nvme`, USB drives under their label (e.g. `/mnt/Backup`). See [USB and NVMe storage](#usb-and-nvme-storage) |
-| Status LED | Green on with the wan link and blinking with wan traffic. Green blinking with the backup uplink's traffic when only a backup has internet. **Red fast blink when no uplink has internet.** Driven by mwan3's tracking ([`cm5-status-led`](files/usr/libexec/cm5-status-led)) |
+| Storage | USB drives are mounted automatically under their label (e.g. `/mnt/Backup`); NVMe and its `/mnt/nvme` mount are kept in software, though this board has no M.2 slot. See [USB and NVMe storage](#usb-and-nvme-storage) |
+| Status LED | Green on with the wan link and blinking with wan traffic. Green blinking with the backup uplink's traffic when only a backup has internet. **Red fast blink when no uplink has internet.** Driven by mwan3's tracking ([`cm4-status-led`](files/usr/libexec/cm4-status-led)) via the CM4 `ACT`/`PWR` LEDs |
 | UPnP / NAT-PMP | Installed but off. Turn it on in Services -> UPnP IGD & PCP if a console or app needs it |
 | Tailscale | Installed but not started. See [Tailscale](#tailscale) |
-| Boot config | Wi-Fi and Bluetooth disabled ([`dtoverlay`](https://www.raspberrypi.com/documentation/computers/config_txt.html)), M.2 slot at PCIe Gen3 as in the [Waveshare NVMe guide](https://docs.waveshare.com/CM5-DUAL-ETH-BOX-B-Tutorials-NVMe), the CM5's USB 2.0 OTG controller in host mode (`dtoverlay=dwc2,dr_mode=host`), and the PWM fan header on (`dtparam=cooling_fan=on`) |
-| USB ports | The blue USB 3.0 port is on the RP1's first USB controller. The 2.5GbE NIC (eth1) is soldered to the second one. The black USB 2.0 port is wired through a USB switch to the CM5's own USB 2.0 OTG controller, which is also what the USB-C port uses for flashing in BOOT mode. OpenWrt leaves that controller off, so the image turns it on in host mode with `kmod-usb-dwc2`. Without that, the black port gives no power and sees nothing |
-| Power button | A short press of PSW does a clean poweroff; a press while off powers on |
-| eMMC overlay | [`75_grow_rootfs_part`](files/lib/preinit/75_grow_rootfs_part) grows partition 2 to the end of the eMMC before the overlay is created, so the f2fs overlay spans the whole eMMC (about 29 GB on a 32 GB CM5). If the kernel does not pick up the new size, the hook reboots once |
+| Boot config | Wi-Fi and Bluetooth disabled (`dtoverlay=disable-wifi`, `dtoverlay=disable-bt`; [`dtoverlay`](https://www.raspberrypi.com/documentation/computers/config_txt.html)), the CM4's USB 2.0 OTG controller in host mode (`dtoverlay=dwc2,dr_mode=host`), and the board's PWM fan on GPIO19 (`dtoverlay=pwm-gpio-fan,fan_gpio=19`). The RTL8111H's PCIe Gen2 link is enabled by default |
+| USB ports | The board has one USB 2.0 Type-A port wired through a USB switch to the CM4's own USB 2.0 OTG controller, which is also what the USB-C port uses for flashing in BOOT mode. OpenWrt leaves that controller off, so the image turns it on in host mode with `dtoverlay=dwc2,dr_mode=host` and `kmod-usb-dwc2`. Without that, the Type-A port gives no power and sees nothing |
+| Reset button | The board's Reset button is a hardware reset; there is no software power button |
+| eMMC overlay | [`75_grow_rootfs_part`](files/lib/preinit/75_grow_rootfs_part) grows partition 2 to the end of the eMMC before the overlay is created, so the f2fs overlay spans the whole eMMC (about 29 GB on a 32 GB CM4). If the kernel does not pick up the new size, the hook reboots once |
 
-The router defaults are set by [`90-router-defaults`](files/etc/uci-defaults/90-router-defaults), a [uci-defaults](https://openwrt.org/docs/guide-developer/uci-defaults) script. [`03_cm5_network`](files/etc/board.d/03_cm5_network) describes eth1 as lan and eth0 as wan in `/etc/board.json`, which LuCI's port status reads. The failover policy is in [`files/etc/config/mwan3`](files/etc/config/mwan3).
+The router defaults are set by [`90-router-defaults`](files/etc/uci-defaults/90-router-defaults), a [uci-defaults](https://openwrt.org/docs/guide-developer/uci-defaults) script. [`03_cm4_network`](files/etc/board.d/03_cm4_network) describes eth1 as lan and eth0 as wan in `/etc/board.json`, which LuCI's port status reads. The failover policy is in [`files/etc/config/mwan3`](files/etc/config/mwan3).
 
-The fan header and the RTC are ready for a fan or a backup battery, with nothing to set up. See [Fan and RTC battery](#fan-and-rtc-battery).
+The fan header works automatically, and the NTP-to-RTC hook is harmless without an RTC (the CM4 has none). See [Fan and RTC](#fan-and-rtc).
 
 ## Layout
 
@@ -63,14 +63,14 @@ On other distributions, install the equivalent packages. If anything is missing,
 
 Each run does the following:
 
-1. Fetches the release's `sha256sums` and its signature `sha256sums.asc` once, into `imagebuilder-dl/<version>/`. The source is the [target download folder](https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2712/) of that release. On every run it checks the signature with `gpgv` against the keys in [`keys/`](keys). If the signature is bad or from an unknown key, it deletes both files and stops.
+1. Fetches the release's `sha256sums` and its signature `sha256sums.asc` once, into `imagebuilder-dl/<version>/`. The source is the [target download folder](https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2711/) of that release. On every run it checks the signature with `gpgv` against the keys in [`keys/`](keys). If the signature is bad or from an unknown key, it deletes both files and stops.
 2. Verifies the archive against `sha256sums`. It downloads the archive only if it is missing or corrupt. If a fresh download does not match, the run stops.
 3. Extracts the archive to `imagebuilder-<version>/` if that folder does not exist yet.
-4. Appends the Wi-Fi/BT-off, PCIe Gen3, USB 2.0 host-mode and fan lines to the boot `config.txt` once, and builds squashfs images only.
-5. Empties `out/` and runs `make image` with the package list, `files/`, `ROOTFS_PARTSIZE=512` and `EXTRA_IMAGE_NAME=cm5router`. The output goes to `out/`.
+4. Appends the Wi-Fi/BT-off, USB 2.0 host-mode and fan lines to the boot `config.txt` once, and builds squashfs images only.
+5. Empties `out/` and runs `make image` with the `rpi-4` profile, the package list, `files/`, `ROOTFS_PARTSIZE=512` and `EXTRA_IMAGE_NAME=cm4router`. The output goes to `out/`.
 6. With `--release`, saves the build to `releases/YYYY-MM-DD-HHMM/` and verifies the checksums there (see [Save a release](#save-a-release)).
 
-**Package list:** packages are added in [`build.sh`](build.sh) with `pkg` lines, grouped by purpose under a comment (base system, hardware, web interface, uplinks, VPN, storage, monitoring, tools). Add to the matching group, or start a new one; never replace the list. A leading `-` excludes a package; the exclusions for Wi-Fi and Attended Sysupgrade are the last group. Keep `mwan3`, `luci-app-mwan3`, the `kmod-usb-net-*` drivers, `usbmuxd`, `uqmi` and `umbim`, because the backup uplinks depend on them. Also keep `kmod-gpio-button-hotplug`, which the power button needs.
+**Package list:** packages are added in [`build.sh`](build.sh) with `pkg` lines, grouped by purpose under a comment (base system, hardware, web interface, uplinks, VPN, storage, monitoring, tools). Add to the matching group, or start a new one; never replace the list. A leading `-` excludes a package; the exclusions for Wi-Fi and Attended Sysupgrade are the last group. Keep `mwan3`, `luci-app-mwan3`, the `kmod-usb-net-*` drivers, `usbmuxd`, `uqmi` and `umbim`, because the backup uplinks depend on them. Also keep `kmod-r8169` (the PCIe LAN port), `kmod-usb-dwc2` (the USB 2.0 Type-A port) and `kmod-hwmon-pwmfan` (the fan).
 
 **Check a build:**
 
@@ -92,11 +92,11 @@ Compare the checksum with the one for this file in `out/sha256sums`. Only if the
 
 `sysupgrade -n` discards settings. The message "Partition layout has changed. Full image will be written." is expected: the grow hook runs again before your settings are restored.
 
-OpenWrt runs uci-defaults scripts again after a sysupgrade that keeps settings. [`90-router-defaults`](files/etc/uci-defaults/90-router-defaults) sets `system.@system[0].cm5router_defaults=1` the first time it runs, and does nothing if that marker is already set. So an upgrade never resets your LAN, SSH or other settings. The flip side is that new defaults in a newer image only reach an existing box after a factory reset, or if you add them by hand. The exceptions are [`91-tailscale-routing`](files/etc/uci-defaults/91-tailscale-routing) and [`92-mwan3-initial-state`](files/etc/uci-defaults/92-mwan3-initial-state), which only add what is missing and so run safely on every upgrade.
+OpenWrt runs uci-defaults scripts again after a sysupgrade that keeps settings. [`90-router-defaults`](files/etc/uci-defaults/90-router-defaults) sets `system.@system[0].cm4router_defaults=1` the first time it runs, and does nothing if that marker is already set. So an upgrade never resets your LAN, SSH or other settings. The flip side is that new defaults in a newer image only reach an existing box after a factory reset, or if you add them by hand. The exceptions are [`91-tailscale-routing`](files/etc/uci-defaults/91-tailscale-routing) and [`92-mwan3-initial-state`](files/etc/uci-defaults/92-mwan3-initial-state), which only add what is missing and so run safely on every upgrade.
 
 ### Fresh flash over USB (erases the eMMC)
 
-The CM5's eMMC is written from a Linux PC with `rpiboot`, which makes the CM5 show up as a USB disk.
+The CM4's eMMC is written from a Linux PC with `rpiboot`, which makes the CM4 show up as a USB disk.
 
 **1. Build rpiboot once.** Use [raspberrypi/usbboot](https://github.com/raspberrypi/usbboot), following its own README:
 
@@ -107,16 +107,16 @@ The CM5's eMMC is written from a Linux PC with `rpiboot`, which makes the CM5 sh
 
 **2. Expose the eMMC as a USB disk.**
 
-1. Power the box off and slide the BOOT switch to ON (see [Waveshare's notes](https://docs.waveshare.com/CM5-DUAL-ETH-BOX-B)).
-2. Connect the box's USB-C port to the PC with a data cable. In this mode the PC powers the box. Waveshare advises leaving other USB devices unplugged, since they can draw too much power for the box to be recognised.
-3. In the `usbboot` folder, run `sudo ./rpiboot -d mass-storage-gadget64`. It loads a small Linux onto the CM5, which exports the eMMC (and an NVMe, if fitted) as USB disks a few seconds after `rpiboot` finishes.
+1. Power the board off and slide its BOOT switch to ON (see [Waveshare's CM4-DUAL-ETH-MINI notes](https://www.waveshare.com/wiki/CM4-DUAL-ETH-MINI)).
+2. Connect the board's USB-C port to the PC with a data cable. In this mode the PC powers the CM4. Waveshare advises leaving other USB devices unplugged, since they can draw too much power for the board to be recognised.
+3. In the `usbboot` folder, run `sudo ./rpiboot -d mass-storage-gadget64`. It loads a small Linux onto the CM4, which exports the eMMC as a USB disk a few seconds after `rpiboot` finishes.
 
 **3. Find the eMMC.** This is the important step, because writing to the wrong disk destroys it.
 
     lsblk -o NAME,SIZE,TRAN,LABEL,PARTUUID
     sudo dmesg | grep -i "Direct-Access"
 
-The eMMC is a new `usb` disk whose size matches your CM5's eMMC (16, 32 or 64 GB), and dmesg lists it as `mmcblk0`. An NVMe, if fitted, shows as a second new USB disk with the SSD's size. Below, `/dev/sdX` stands for the eMMC. Unmount anything your desktop mounted from it: `sudo umount /dev/sdX?*`.
+The eMMC is a new `usb` disk whose size matches your CM4's eMMC (16, 32 or 64 GB), and dmesg lists it as `mmcblk0`. Below, `/dev/sdX` stands for the eMMC. Unmount anything your desktop mounted from it: `sudo umount /dev/sdX?*`.
 
 **4. Optional: back up what is on the eMMC.**
 
@@ -128,7 +128,7 @@ The eMMC is a new `usb` disk whose size matches your CM5's eMMC (16, 32 or 64 GB
     sudo dd if=/tmp/f.img of=/dev/sdX bs=4M conv=fsync status=progress
     sudo cmp -n $(stat -c %s /tmp/f.img) /tmp/f.img /dev/sdX && echo VERIFIED
 
-**6. Boot it.** Unplug the USB-C from the PC and slide BOOT back to OFF. Then connect a 5V 5A supply to the USB-C port, your PC to eth1 (2.5GbE) and the upstream modem or router to eth0 (1GbE).
+**6. Boot it.** Unplug the USB-C from the PC and slide BOOT back to OFF. Then connect a 5V/2.5A supply (5V/2A minimum per Waveshare) to the USB-C port, your PC to eth1 (`LAN ETH1`, the RTL8111H port) and the upstream modem or router to eth0 (`WAN ETH0`, the CM4 port).
 
 ### After installing
 
@@ -157,14 +157,14 @@ eth2 is the next free Ethernet name. If you plug in more than one USB Ethernet d
 
 | Drive | Mount point |
 | --- | --- |
-| NVMe in the M.2 slot | `/mnt/nvme`; further partitions at `/mnt/nvme-2`, `/mnt/nvme-3`, ... |
+| NVMe drive (software support; this board has no M.2 slot) | `/mnt/nvme`; further partitions at `/mnt/nvme-2`, `/mnt/nvme-3`, ... |
 | USB drive (each partition) with a filesystem label | `/mnt/<label>`, for example `/mnt/Backup` or `/mnt/My_Photos` |
 | USB drive with no label but a GPT partition name | `/mnt/<partition name>` |
 | USB drive with neither | `/mnt/usb0`, `/mnt/usb1`, ... in the order they are plugged in; further partitions on the same drive at `/mnt/usb0-2`, ... |
 
 Supported filesystems are ext2/3/4, f2fs, FAT, exFAT and NTFS. They are mounted with `noatime,nosuid,nodev`: setuid files and device nodes on a drive do nothing, while scripts and programs on it still run. Anything else, including an empty or unformatted drive, is left alone, and so is the eMMC.
 
-- **Give your USB drives a label.** A label travels with the drive, so it gets the same path every time, in either USB port and whatever else is plugged in. Set the label when formatting the drive on a PC, or rename the drive in the PC's file manager. Characters other than letters, digits, `.`, `_` and `-` become `_` (`My Photos` is mounted at `/mnt/My_Photos`). If two drives share a label, the second one gets `-2` (`/mnt/Backup-2`). `/mnt/nvme` never changes, since the box has only one M.2 slot.
+- **Give your USB drives a label.** A label travels with the drive, so it gets the same path every time, in the board's USB 2.0 Type-A port (or a hub) and whatever else is plugged in. Set the label when formatting the drive on a PC, or rename the drive in the PC's file manager. Characters other than letters, digits, `.`, `_` and `-` become `_` (`My Photos` is mounted at `/mnt/My_Photos`). If two drives share a label, the second one gets `-2` (`/mnt/Backup-2`).
 - **Unlabelled drives follow plug-in order.** Without a label or partition name, the same stick can be `usb0` today and `usb1` after a reboot. That is fine for copying files. For anything that depends on the path, label the drive, or add a mount point by UUID in LuCI (System -> Mount Points). A drive with an enabled mount point there is mounted by OpenWrt's `block-mount` instead and left alone here, so that is also the place for per-drive options such as `ro`, `uid`/`gid` or `umask`.
 - **Unmount before unplugging** to avoid losing data: `umount /mnt/Backup`, or the Unmount button in System -> Mount Points.
 - `logread | grep automount` shows what was mounted or skipped.
@@ -194,35 +194,27 @@ A fresh image does not let tailnet peers use the router yet:
 - **Firewall:** allow Tailscale traffic first. In LuCI's Tailscale page (Services), use **Auto Configure Firewall**, or create a `tailscale` zone for `tailscale0` with input and forward rules. For an exit node, that zone also needs forwarding to wan.
 - **DNS for tailnet peers:** dnsmasq answers only local subnets by default (`localservice '1'`), so it refuses tailnet peers. To use the router as their DNS server, run `uci set dhcp.@dnsmasq[0].localservice='0'; uci commit dhcp; /etc/init.d/dnsmasq restart`. The firewall still blocks DNS from the wan. Or keep `localservice` and bind dnsmasq to the interfaces with `list interface` entries (`uci add_list dhcp.@dnsmasq[0].interface='lan'`, the same for `tailscale0`; dnsmasq reads only list entries there, not `option interface`).
 
-## Fan and RTC battery
+## Fan and RTC
 
 Settings in this section go in `/boot/config.txt`, which lives on the boot partition rather than the overlay. So a factory reset keeps them, and a sysupgrade with keep settings carries them over. A fresh flash or `sysupgrade -n` replaces `config.txt` with the image's. To make a setting part of the image, add the line to the `for line in ...` list in [`build.sh`](build.sh) that appends to `config.txt`.
 
 ### Fan on the 4-pin header
 
-The fan header is on by default (`dtparam=cooling_fan=on` and the `pwm-fan` driver). Without a fan connected, this does nothing.
+The fan header is on by default (`dtoverlay=pwm-gpio-fan,fan_gpio=19` with the `pwm-fan` driver). The CM4-DUAL-ETH-MINI wires the fan's PWM input to GPIO19 and its tachometer (FG) input to GPIO17; the overlay drives GPIO19 with four temperature-based cooling states. Without a fan connected, this does nothing.
 
 1. Connect a 5V PWM fan and boot. It spins up with the CPU temperature and stays off while the CPU is cool.
 2. Check that it is registered: `cat /sys/class/thermal/cooling_device*/type` lists `pwm-fan`, and `cat /sys/class/hwmon/hwmon*/pwm1` shows its current speed (0-255).
-3. Optionally tune when it spins up with `fan_temp0` ... `fan_temp3`, plus the matching `_speed` and `_hyst` parameters (temperatures in millidegrees Celsius, speeds 0-255). See the [config.txt documentation](https://www.raspberrypi.com/documentation/computers/config_txt.html).
+3. Optionally tune when it spins up with `fan_temp0` ... `fan_temp3`, plus the matching `fan_temp0_hyst` ... `fan_temp3_hyst` and `fan_temp0_speed` ... `fan_temp3_speed` parameters (temperatures in millidegrees Celsius, speeds 0-255) on the `dtoverlay=pwm-gpio-fan,...` line. See the [config.txt documentation](https://www.raspberrypi.com/documentation/computers/config_txt.html).
 
-### RTC battery
+### RTC
 
-The CM5 has a real-time clock, which OpenWrt uses as `/dev/rtc0`. Without a battery, the clock resets whenever power is removed. At boot, `dmesg | grep rtc` then shows 1970, and the time stays wrong until NTP sets it once an uplink is up.
-
-[`20-rtc`](files/etc/hotplug.d/ntp/20-rtc) saves the time to the RTC whenever ntpd gains or changes sync (the `stratum` hotplug event), not on every time update. OpenWrt's `sysfixtime` otherwise writes it only at a clean shutdown. With a battery on the RTC header, the clock is therefore right after a power cut too. Without a battery, the hook is harmless.
-
-- **Rechargeable cell only** (for example a lithium manganese ML-series cell): enable trickle charging in `/boot/config.txt` and reboot. Never enable this for a non-rechargeable coin cell.
-
-        dtparam=rtc_bbat_vchg=3000000
-
-- Check: remove power for a minute and boot with wan unplugged. `date` should show the right time, and `dmesg | grep rtc` should no longer show 1970.
+The CM4 has no built-in real-time clock, and the CM4-DUAL-ETH-MINI has no RTC, so the system clock starts at 1970 until NTP sets it once an uplink is up. [`20-rtc`](files/etc/hotplug.d/ntp/20-rtc) is kept and only runs if `/dev/rtc0` exists, so it is harmless here. If an RTC is added another way, the hook saves the time whenever ntpd gains or changes sync (the `stratum` hotplug event), not on every time update, so the clock is right after a power cut too.
 
 ## Updating
 
 - **Latest packages, same release:** run `./build.sh` again. The Image Builder reads the release's online package indexes on every build. Kernel modules change only with a new release.
 - **New release:** pick the version from [OpenWrt releases](https://downloads.openwrt.org/releases/) and run `./build.sh <version>`. Before installing, check:
-  - `rpi-5` is still a profile: `make -C imagebuilder-<version> info`.
+  - `rpi-4` is still a profile: `make -C imagebuilder-<version> info`.
   - `imagebuilder-<version>/target/linux/bcm27xx/image/config.txt` exists.
   - `80_mount_root` (see [preinit and root mount](https://openwrt.org/docs/techref/preinit_mount)) and the "Partition layout has changed" full-image write still exist in the release's `base-files`.
   - If apk cannot select a package, the package was renamed; update the list.
@@ -263,10 +255,9 @@ The images that `build.sh` produces are made of OpenWrt and its packages, which 
 
 ## References
 
-- [Waveshare CM5-DUAL-ETH-BOX-B wiki](https://docs.waveshare.com/CM5-DUAL-ETH-BOX-B)
-- [Waveshare CM5-DUAL-ETH-BOX-B NVMe guide](https://docs.waveshare.com/CM5-DUAL-ETH-BOX-B-Tutorials-NVMe)
+- [Waveshare CM4-DUAL-ETH-MINI wiki](https://www.waveshare.com/wiki/CM4-DUAL-ETH-MINI) and [product page](https://www.waveshare.com/cm4-dual-eth-mini.htm)
 - [OpenWrt Image Builder](https://openwrt.org/docs/guide-user/additional-software/imagebuilder)
-- [OpenWrt bcm27xx target](https://openwrt.org/docs/techref/targets/bcm27xx) and [25.12.6 downloads](https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2712/)
+- [OpenWrt bcm27xx target](https://openwrt.org/docs/techref/targets/bcm27xx) and [25.12.6 downloads](https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2711/)
 - [mwan3 multi-WAN](https://openwrt.org/docs/guide-user/network/wan/multiwan/mwan3)
 - [Smartphone USB tethering](https://openwrt.org/docs/guide-user/network/wan/smartphone.usb.tethering), [WWAN](https://openwrt.org/docs/guide-user/network/wan/wwan/start) and [QMI/MBIM dongles](https://openwrt.org/docs/guide-user/network/wan/wwan/ltedongle)
 - [SQM (Smart Queue Management)](https://openwrt.org/docs/guide-user/network/traffic-shaping/sqm)

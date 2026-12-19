@@ -1,10 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Router defaults for the CM5-DUAL-ETH-BOX-B. Runs on first boot and after
-# every factory reset.
-#   eth1 (2.5GbE) = lan, 192.168.50.1/24, DHCP server
-#   eth0 (1GbE)   = wan, DHCP client
+# Router defaults for a CM4 on the Waveshare CM4-DUAL-ETH-MINI. Runs on first
+# boot and after every factory reset.
+#   eth1 (PCIe RTL8111H) = lan, 192.168.50.1/24, DHCP server
+#   eth0 (CM4 network)   = wan, DHCP client
 #   backup uplinks, tried in this order by mwan3 (/etc/config/mwan3):
 #     usb0  = wanusb, Android USB tethering
 #     eth2  = wanusbeth, iPhone USB tethering, a USB Ethernet adapter or an LTE stick in HiLink mode
@@ -16,16 +16,16 @@
 # marker below comes back with the restored /etc/config/system, so the user's
 # own settings are never overwritten; only a fresh flash or factory reset applies these.
 
-[ "$(uci -q get system.@system[0].cm5router_defaults)" = 1 ] && exit 0
+[ "$(uci -q get system.@system[0].cm4router_defaults)" = 1 ] && exit 0
 
-uci set system.@system[0].hostname='openwrt-cm5'
+uci set system.@system[0].hostname='openwrt-cm4'
 uci commit system
 
 # --- SSH off until the user enables it in LuCI ---
 uci set dropbear.@dropbear[0].enable='0'
 uci commit dropbear
 
-# --- lan on the 2.5GbE port ---
+# --- lan on the PCIe 1GbE port ---
 br="$(uci show network | sed -n "s/^network\.\(@device\[[0-9]*\]\)\.name='br-lan'$/\1/p" | head -n1)"
 if [ -z "$br" ]; then
 	br="$(uci add network device)"
@@ -41,7 +41,7 @@ uci set network.lan.ipaddr='192.168.50.1'
 uci set network.lan.netmask='255.255.255.0'
 uci -q delete network.lan.ip6assign
 
-# --- wan on the 1GbE port, USB uplinks as backups ---
+# --- wan on the CM4 1GbE port, USB uplinks as backups ---
 uci set network.wan=interface
 uci set network.wan.device='eth0'
 uci set network.wan.proto='dhcp'
@@ -160,7 +160,7 @@ if [ -f /etc/config/tailscale ]; then
 	uci commit tailscale
 fi
 
-uci set system.@system[0].cm5router_defaults='1'
+uci set system.@system[0].cm4router_defaults='1'
 uci commit system
 
 exit 0
