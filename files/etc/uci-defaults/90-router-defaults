@@ -120,6 +120,20 @@ for pair in lan:tailscale tailscale:lan tailscale:wan; do
 	uci set firewall.$fwd.src="${pair%:*}"
 	uci set firewall.$fwd.dest="${pair#*:}"
 done
+
+# LuCI and SSH only at the router's Tailscale address. Off on a fresh image, which can
+# only be set up from the lan: the user turns both on once Tailscale works (see README)
+for src in lan tailscale; do
+	uci set firewall.admin_$src=rule
+	uci set firewall.admin_$src.src="$src"
+	uci set firewall.admin_$src.proto='tcp'
+	uci set firewall.admin_$src.dest_port='22 80 443'
+	uci set firewall.admin_$src.target='REJECT'
+	uci set firewall.admin_$src.enabled='0'
+done
+uci set firewall.admin_lan.name='Block-Admin-From-LAN'
+uci set firewall.admin_tailscale.name='Block-Admin-On-LAN-Address'
+uci set firewall.admin_tailscale.dest_ip="$(uci get network.lan.ipaddr)"
 uci commit firewall
 
 # --- SQM (cake) on wan, off until the line speeds are set: LuCI -> Network -> SQM QoS ---

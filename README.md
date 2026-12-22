@@ -10,7 +10,7 @@ Custom [OpenWrt](https://openwrt.org/) image for a Raspberry Pi CM4 with eMMC on
 | wan | eth0 (1GbE, CM4 network port/GENET; board silk `WAN ETH0`), DHCP client, [mwan3](https://openwrt.org/docs/guide-user/network/wan/multiwan/mwan3) primary. It carries traffic about 10-15 s after the link comes up, once mwan3 has seen the internet (see [Backup uplinks](#backup-uplinks)) |
 | Backup uplinks | Used by mwan3 in this order when wan has no internet: `wanusb` = usb0 (Android USB tethering), `wanusbeth` = eth2 (iPhone USB tethering, a USB Ethernet adapter or an LTE stick in HiLink mode), `wwan` = an LTE modem in QMI or MBIM mode. See [Backup uplinks](#backup-uplinks) |
 | IPv6 | Off: wan6 exists with `auto=0`, no RA/DHCPv6 on lan |
-| Firewall | Normal router: wan, wan6 and all backup uplinks NATed, inbound rejected; manage from lan (and the tailnet, once Tailscale runs) only |
+| Firewall | Normal router: wan, wan6 and all backup uplinks NATed, inbound rejected; manage from lan until you [restrict it to Tailscale](#tailscale) |
 | Login | LuCI over HTTPS with a self-signed certificate (HTTP redirects to it); no root password until set in LuCI. HDMI/USB keyboard and serial consoles ask for the root password too |
 | SSH | Off. Turn it on in LuCI after first boot (see [After installing](#after-installing)) |
 | SQM | [Cake](https://openwrt.org/docs/guide-user/network/traffic-shaping/sqm) set up on eth0 but disabled until you enter your line speeds |
@@ -83,6 +83,7 @@ Each run does the following:
 
 In LuCI, go to System -> Backup / Flash Firmware and flash `out/*-squashfs-sysupgrade.img.gz`. Or use the [sysupgrade command line](https://openwrt.org/docs/guide-user/installation/sysupgrade.cli) from the PC:
 
+    # use the router's Tailscale address if you closed admin access from the lan
     scp -O out/*-sysupgrade.img.gz root@10.0.1.1:/tmp/up.img.gz
     ssh root@10.0.1.1 sha256sum /tmp/up.img.gz
 
@@ -187,12 +188,20 @@ Tailscale is installed but does not run until you set it up, so it costs nothing
 
 3. In the [Tailscale admin console](https://login.tailscale.com/admin/machines), open the router's **Edit route settings** and approve the `10.0.1.0/24` route, plus the exit node if you want one. Also consider **Disable key expiry** for the router, or remote access stops when its key expires.
 
+4. From a device on your tailnet, open `https://100.x.y.z` (the router's Tailscale address, shown by `tailscale ip -4`) and log in. **Only once that works**, close LuCI and SSH to the lan. In LuCI, go to Network -> Firewall -> Traffic Rules and enable **Block-Admin-From-LAN** and **Block-Admin-On-LAN-Address**, then Save & Apply. Or over SSH to the Tailscale address:
+
+        uci set firewall.admin_lan.enabled='1'
+        uci set firewall.admin_tailscale.enabled='1'
+        uci commit firewall; /etc/init.d/firewall reload
+
+    LuCI and SSH (ports 22, 80 and 443) then answer only at the Tailscale address. Devices on the lan keep internet, DHCP and DNS. The rules are off in a fresh image, because it can only be set up from the lan. If Tailscale stops working later, see [Recovery](#recovery).
+
 From any device on your tailnet you can then open:
 
 | What | How |
 | --- | --- |
-| LuCI | `https://10.0.1.1` or the router's `100.x.y.z` address |
-| SSH | the same addresses, once SSH is turned on (see [After installing](#after-installing)) |
+| LuCI | `https://100.x.y.z`, the router's Tailscale address |
+| SSH | the same address, once SSH is turned on (see [After installing](#after-installing)) |
 | Devices on the lan | their normal `10.0.1.x` addresses. Linux clients need `tailscale up --accept-routes` |
 | The internet through this router | pick the router as exit node in the Tailscale app |
 
@@ -266,6 +275,7 @@ To rebuild an old release, copy its `build-inputs/*` back into this folder, then
 ## Recovery
 
 - **Factory reset:** in LuCI, System -> Backup / Flash Firmware -> Perform reset. Or run `firstboot -y && reboot`. See [failsafe mode and factory reset](https://openwrt.org/docs/guide-user/troubleshooting/failsafe_and_factory_reset).
+- **Locked out of LuCI and SSH** (admin access limited to Tailscale, and Tailscale is down): connect a screen and USB keyboard, log in as root, and run `uci set firewall.admin_lan.enabled='0'; uci commit firewall; /etc/init.d/firewall reload`. LuCI is then back at https://10.0.1.1.
 - **Roll back:** sysupgrade the previous release's image with `-n`, or reflash its factory image.
 - **Restore an eMMC backup:** expose the eMMC with `rpiboot` (steps 2 and 3 of [Fresh flash over USB](#fresh-flash-over-usb-erases-the-emmc)), then run `zstd -dc emmc-backup.img.zst | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress`.
 - **Boot stops at "Waiting for root device PARTUUID=...":** the MBR disk ID does not match `cmdline.txt`. This can happen after repartitioning the eMMC with other tools. Expose the eMMC with `rpiboot` as above, then run `sudo sfdisk --disk-id /dev/sdX 0x<id from partuuid.txt>`. `partuuid.txt` is on the boot partition.
