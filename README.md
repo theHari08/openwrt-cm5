@@ -6,7 +6,7 @@ Custom [OpenWrt](https://openwrt.org/) image for a Raspberry Pi CM4 with eMMC on
 
 | Setting | Default |
 | --- | --- |
-| lan | eth1 (1GbE, RTL8111H on the CM4's PCIe link; board silk `LAN ETH1`), br-lan 192.168.50.1/24, DHCP .100-.249 |
+| lan | eth1 (1GbE, RTL8111H on the CM4's PCIe link; board silk `LAN ETH1`), br-lan 10.0.1.1/24, DHCP .100-.249 |
 | wan | eth0 (1GbE, CM4 network port/GENET; board silk `WAN ETH0`), DHCP client, [mwan3](https://openwrt.org/docs/guide-user/network/wan/multiwan/mwan3) primary. It carries traffic about 10-15 s after the link comes up, once mwan3 has seen the internet (see [Backup uplinks](#backup-uplinks)) |
 | Backup uplinks | Used by mwan3 in this order when wan has no internet: `wanusb` = usb0 (Android USB tethering), `wanusbeth` = eth2 (iPhone USB tethering, a USB Ethernet adapter or an LTE stick in HiLink mode), `wwan` = an LTE modem in QMI or MBIM mode. See [Backup uplinks](#backup-uplinks) |
 | IPv6 | Off: wan6 exists with `auto=0`, no RA/DHCPv6 on lan |
@@ -83,12 +83,12 @@ Each run does the following:
 
 In LuCI, go to System -> Backup / Flash Firmware and flash `out/*-squashfs-sysupgrade.img.gz`. Or use the [sysupgrade command line](https://openwrt.org/docs/guide-user/installation/sysupgrade.cli) from the PC:
 
-    scp -O out/*-sysupgrade.img.gz root@192.168.50.1:/tmp/up.img.gz
-    ssh root@192.168.50.1 sha256sum /tmp/up.img.gz
+    scp -O out/*-sysupgrade.img.gz root@10.0.1.1:/tmp/up.img.gz
+    ssh root@10.0.1.1 sha256sum /tmp/up.img.gz
 
 Compare the checksum with the one for this file in `out/sha256sums`. Only if they match, run:
 
-    ssh root@192.168.50.1 'sysupgrade -T /tmp/up.img.gz && sysupgrade /tmp/up.img.gz'
+    ssh root@10.0.1.1 'sysupgrade -T /tmp/up.img.gz && sysupgrade /tmp/up.img.gz'
 
 `sysupgrade -n` discards settings. The message "Partition layout has changed. Full image will be written." is expected: the grow hook runs again before your settings are restored.
 
@@ -132,10 +132,10 @@ The eMMC is a new `usb` disk whose size matches your CM4's eMMC (16, 32 or 64 GB
 
 ### After installing
 
-1. Open http://192.168.50.1 and set the root password when LuCI asks for it.
+1. Open http://10.0.1.1 and set the root password when LuCI asks for it.
 2. **SSH is off by default.** To use it, go to System -> Administration -> SSH Access, tick **Enable Instance**, then Save & Apply. Add your public key under SSH-Keys, and consider turning off password login once the key works.
 3. **HTTPS is optional.** LuCI serves plain HTTP by default. To force HTTPS, go to System -> Administration -> HTTP(S) Access and tick **Redirect to HTTPS**. The certificate is self-signed, so the browser warns once.
-4. If you use SSH and your PC knew an older host key, run `ssh-keygen -R 192.168.50.1`. The key changes after a fresh flash, `sysupgrade -n` or a factory reset.
+4. If you use SSH and your PC knew an older host key, run `ssh-keygen -R 10.0.1.1`. The key changes after a fresh flash, `sysupgrade -n` or a factory reset.
 5. Check that `df -h /overlay` shows almost the whole eMMC (`dmesg | grep grow_rootfs` shows the grow, unless the hook rebooted once, in which case it was logged in the previous boot), and `mwan3 interfaces` shows wan online (it takes 10-15 s after the link comes up). Status -> Overview in LuCI shows the same.
 6. Optional: set up SQM in Network -> SQM QoS. Set download and upload to about 90% of your real line speed, tick Enable, then Save & Apply.
 

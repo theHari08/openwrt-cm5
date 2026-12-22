@@ -3,7 +3,7 @@
 #
 # Router defaults for a CM4 on the Waveshare CM4-DUAL-ETH-MINI. Runs on first
 # boot and after every factory reset.
-#   eth1 (PCIe RTL8111H) = lan, 192.168.50.1/24, DHCP server
+#   eth1 (PCIe RTL8111H) = lan, 10.0.1.1/24, DHCP server
 #   eth0 (CM4 network)   = wan, DHCP client
 #   backup uplinks, tried in this order by mwan3 (/etc/config/mwan3):
 #     usb0  = wanusb, Android USB tethering
@@ -37,7 +37,7 @@ uci add_list network.$br.ports='eth1'
 uci set network.lan=interface
 uci set network.lan.device='br-lan'
 uci set network.lan.proto='static'
-uci set network.lan.ipaddr='192.168.50.1'
+uci set network.lan.ipaddr='10.0.1.1'
 uci set network.lan.netmask='255.255.255.0'
 uci -q delete network.lan.ip6assign
 
