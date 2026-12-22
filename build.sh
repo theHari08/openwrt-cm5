@@ -8,9 +8,9 @@
 #   ./build.sh 25.12.7             build another OpenWrt release
 #   ./build.sh --release [ver]     build, then save it to releases/YYYY-MM-DD-HHMM/
 #
-# The Image Builder is kept in this folder, one copy per release:
-#   imagebuilder-dl/<version>/   the downloaded archive + the release's sha256sums
-#   imagebuilder-<version>/      the extracted Image Builder
+# The Image Builder is kept in this folder, one copy per release and target:
+#   imagebuilder-dl/<version>-bcm2711/   the downloaded archive + the release's sha256sums
+#   imagebuilder-<version>-bcm2711/      the extracted Image Builder
 # Each run checks the GPG signature on sha256sums against the OpenWrt keys in
 # keys/, then verifies the archive against sha256sums; download and extraction
 # are skipped when already done.
@@ -38,8 +38,9 @@ done
 TARGET="bcm27xx/bcm2711"
 URL="https://downloads.openwrt.org/releases/$VERSION/targets/$TARGET"
 ARCHIVE="openwrt-imagebuilder-$VERSION-$(echo "$TARGET" | tr / -).Linux-x86_64.tar.zst"
-DL="$HERE/imagebuilder-dl/$VERSION"
-IB="$HERE/imagebuilder-$VERSION"
+# per target too: the CM5 branch needs a different Image Builder of the same release
+DL="$HERE/imagebuilder-dl/$VERSION-${TARGET#*/}"
+IB="$HERE/imagebuilder-$VERSION-${TARGET#*/}"
 
 verify_archive() {
 	[ -f "$DL/$ARCHIVE" ] &&
@@ -135,7 +136,7 @@ pkg kmod-ipt-nat   # xt_MASQUERADE for Tailscale in iptables mode (see 90-router
 
 # storage: automount, filesystems, disk tools
 pkg block-mount kmod-usb-storage kmod-fs-ext4 kmod-fs-exfat kmod-fs-ntfs3 resize2fs parted losetup lsblk
-pkg nvme-cli smartmontools
+pkg smartmontools
 
 # monitoring: per-device usage, per-interface totals, graphs
 pkg nlbwmon luci-app-nlbwmon vnstat2 luci-app-vnstat2 luci-app-statistics collectd-mod-rrdtool

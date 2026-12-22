@@ -19,8 +19,8 @@ Custom [OpenWrt](https://openwrt.org/) image for a Raspberry Pi CM4 with eMMC on
 | Statistics graphs | collectd with LuCI -> Statistics: CPU, memory, temperature, storage, interfaces, connections, ping and SQM. Graph data is kept in RAM (`/tmp/rrd`) to spare the eMMC, so the graphs start fresh after a reboot. To keep them, set the data directory to a folder on a mounted drive in Statistics -> Setup |
 | Wake-on-LAN | Services -> Wake on LAN can wake a device on the lan by its MAC address |
 | DNS | dnsmasq asks Cloudflare (1.1.1.1, 1.0.0.1) as well as the DNS servers the uplink hands out, so names still resolve while a backup uplink is in use |
-| Storage | USB drives are mounted automatically under their label (e.g. `/mnt/Backup`); NVMe and its `/mnt/nvme` mount are kept in software, though this board has no M.2 slot. See [USB and NVMe storage](#usb-and-nvme-storage) |
-| Status LED | Green on with the wan link and blinking with wan traffic. Green blinking with the backup uplink's traffic when only a backup has internet. **Red fast blink when no uplink has internet.** Driven by mwan3's tracking ([`cm4-status-led`](files/usr/libexec/cm4-status-led)) via the CM4 `ACT`/`PWR` LEDs |
+| Storage | USB drives are mounted automatically under their label (e.g. `/mnt/Backup`). See [USB storage](#usb-storage) |
+| Status LED | Green on with the wan link and blinking with wan traffic. Green blinking with the backup uplink's traffic when only a backup has internet. **Green slow blink (1 s on, 1 s off) when no uplink has internet.** Driven by mwan3's tracking ([`cm4-status-led`](files/usr/libexec/cm4-status-led)) via the CM4 `ACT` LED. The red LED is wired straight to 5V, so it is always on |
 | UPnP / NAT-PMP | Installed but off. Turn it on in Services -> UPnP IGD & PCP if a console or app needs it |
 | Tailscale | Installed but not started. See [Tailscale](#tailscale) |
 | Boot config | Wi-Fi and Bluetooth disabled (`dtoverlay=disable-wifi`, `dtoverlay=disable-bt`; [`dtoverlay`](https://www.raspberrypi.com/documentation/computers/config_txt.html)), the CM4's USB 2.0 OTG controller in host mode (`dtoverlay=dwc2,dr_mode=host`), and the board's PWM fan on GPIO19 (`dtoverlay=pwm-gpio-fan,fan_gpio=19`). The RTL8111H's PCIe Gen2 link is enabled by default |
@@ -39,8 +39,8 @@ The fan header works automatically, and the NTP-to-RTC hook is harmless without 
 | [`build.sh`](build.sh) | Image Builder download/verify/extract, package list, build | yes |
 | [`files/`](files) | Files copied into the image (grow hook, board ports, router defaults, mwan3 config) | yes |
 | [`keys/`](keys) | OpenWrt's public GPG key that signs the release `sha256sums` | yes |
-| `imagebuilder-dl/<version>/` | Downloaded Image Builder archive and the release's `sha256sums` | no |
-| `imagebuilder-<version>/` | Extracted Image Builder | no |
+| `imagebuilder-dl/<version>-bcm2711/` | Downloaded Image Builder archive and the release's `sha256sums` | no |
+| `imagebuilder-<version>-bcm2711/` | Extracted Image Builder | no |
 | `out/` | Output of the last build, emptied at the start of each run | no |
 | `releases/YYYY-MM-DD-HHMM/` | Builds saved with `--release`: images, manifest, checksums, `build-inputs/` | no, back it up separately |
 
@@ -63,9 +63,9 @@ On other distributions, install the equivalent packages. If anything is missing,
 
 Each run does the following:
 
-1. Fetches the release's `sha256sums` and its signature `sha256sums.asc` once, into `imagebuilder-dl/<version>/`. The source is the [target download folder](https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2711/) of that release. On every run it checks the signature with `gpgv` against the keys in [`keys/`](keys). If the signature is bad or from an unknown key, it deletes both files and stops.
+1. Fetches the release's `sha256sums` and its signature `sha256sums.asc` once, into `imagebuilder-dl/<version>-bcm2711/`. The source is the [target download folder](https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2711/) of that release. On every run it checks the signature with `gpgv` against the keys in [`keys/`](keys). If the signature is bad or from an unknown key, it deletes both files and stops.
 2. Verifies the archive against `sha256sums`. It downloads the archive only if it is missing or corrupt. If a fresh download does not match, the run stops.
-3. Extracts the archive to `imagebuilder-<version>/` if that folder does not exist yet.
+3. Extracts the archive to `imagebuilder-<version>-bcm2711/` if that folder does not exist yet.
 4. Appends the Wi-Fi/BT-off, USB 2.0 host-mode and fan lines to the boot `config.txt` once, and builds squashfs images only.
 5. Empties `out/` and runs `make image` with the `rpi-4` profile, the package list, `files/`, `ROOTFS_PARTSIZE=512` and `EXTRA_IMAGE_NAME=cm4router`. The output goes to `out/`.
 6. With `--release`, saves the build to `releases/YYYY-MM-DD-HHMM/` and verifies the checksums there (see [Save a release](#save-a-release)).
@@ -151,13 +151,12 @@ When wan stops reaching the internet, mwan3 moves traffic to the first backup up
 
 eth2 is the next free Ethernet name. If you plug in more than one USB Ethernet device, only the one that comes up as eth2 is used as a backup uplink. See the [QMI/MBIM dongle guide](https://openwrt.org/docs/guide-user/network/wan/wwan/ltedongle) for modems that start in USB storage mode (`usb-modeswitch` is included).
 
-## USB and NVMe storage
+## USB storage
 
 [`20-automount`](files/etc/hotplug.d/block/20-automount) mounts drives as soon as they appear, including drives that are already connected at boot:
 
 | Drive | Mount point |
 | --- | --- |
-| NVMe drive (software support; this board has no M.2 slot) | `/mnt/nvme`; further partitions at `/mnt/nvme-2`, `/mnt/nvme-3`, ... |
 | USB drive (each partition) with a filesystem label | `/mnt/<label>`, for example `/mnt/Backup` or `/mnt/My_Photos` |
 | USB drive with no label but a GPT partition name | `/mnt/<partition name>` |
 | USB drive with neither | `/mnt/usb0`, `/mnt/usb1`, ... in the order they are plugged in; further partitions on the same drive at `/mnt/usb0-2`, ... |
@@ -208,14 +207,14 @@ The fan header is on by default (`dtoverlay=pwm-gpio-fan,fan_gpio=19` with the `
 
 ### RTC
 
-The CM4 has no built-in real-time clock, and the CM4-DUAL-ETH-MINI has no RTC, so the system clock starts at 1970 until NTP sets it once an uplink is up. [`20-rtc`](files/etc/hotplug.d/ntp/20-rtc) is kept and only runs if `/dev/rtc0` exists, so it is harmless here. If an RTC is added another way, the hook saves the time whenever ntpd gains or changes sync (the `stratum` hotplug event), not on every time update, so the clock is right after a power cut too.
+The CM4 has no built-in real-time clock, and the CM4-DUAL-ETH-MINI has no RTC, so at boot OpenWrt sets the clock to the date of the newest file in `/etc`, and it stays behind until NTP corrects it once an uplink is up. [`20-rtc`](files/etc/hotplug.d/ntp/20-rtc) is kept and only runs if `/dev/rtc0` exists, so it is harmless here. If an RTC is added another way, the hook saves the time whenever ntpd gains or changes sync (the `stratum` hotplug event), not on every time update, so the clock is right after a power cut too.
 
 ## Updating
 
 - **Latest packages, same release:** run `./build.sh` again. The Image Builder reads the release's online package indexes on every build. Kernel modules change only with a new release.
 - **New release:** pick the version from [OpenWrt releases](https://downloads.openwrt.org/releases/) and run `./build.sh <version>`. Before installing, check:
-  - `rpi-4` is still a profile: `make -C imagebuilder-<version> info`.
-  - `imagebuilder-<version>/target/linux/bcm27xx/image/config.txt` exists.
+  - `rpi-4` is still a profile: `make -C imagebuilder-<version>-bcm2711 info`.
+  - `imagebuilder-<version>-bcm2711/target/linux/bcm27xx/image/config.txt` exists.
   - `80_mount_root` (see [preinit and root mount](https://openwrt.org/docs/techref/preinit_mount)) and the "Partition layout has changed" full-image write still exist in the release's `base-files`.
   - If apk cannot select a package, the package was renamed; update the list.
   - If the build stops because `sha256sums` is not signed by a key in `keys/`, OpenWrt has moved to a new signing key. Look up the new key on [OpenWrt's signatures page](https://openwrt.org/docs/guide-user/security/signatures), download it from [openwrt/keyring](https://github.com/openwrt/keyring) (`gpg/<key id>.asc`), and check its fingerprint against that page with `gpg --show-keys`. Then add it to `keys/`.
