@@ -5,7 +5,7 @@
 # (eMMC) on the Waveshare CM4-DUAL-ETH-MINI with the official Image Builder.
 #
 #   ./build.sh                     build OpenWrt $OPENWRT_VERSION (default below)
-#   ./build.sh 25.12.7             build another OpenWrt release
+#   ./build.sh 25.12.8             build another OpenWrt release
 #   ./build.sh --release [ver]     build, then save it to releases/YYYY-MM-DD-HHMM/
 #
 # The Image Builder is kept in this folder, one copy per release and target:
@@ -24,7 +24,7 @@ usage() {
 }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-VERSION="${OPENWRT_VERSION:-25.12.6}"
+VERSION="${OPENWRT_VERSION:-25.12.7}"
 RELEASE=0
 for arg in "$@"; do
 	case "$arg" in

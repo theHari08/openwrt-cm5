@@ -54,16 +54,16 @@ On other distributions, install the equivalent packages. If anything is missing,
 
 ## Build
 
-    ./build.sh                    # OpenWrt 25.12.6 (default)
-    ./build.sh 25.12.7            # another OpenWrt release
-    OPENWRT_VERSION=25.12.7 ./build.sh
+    ./build.sh                    # OpenWrt 25.12.7 (default)
+    ./build.sh 25.12.8            # another OpenWrt release
+    OPENWRT_VERSION=25.12.8 ./build.sh
     ./build.sh --release          # build, then save to releases/YYYY-MM-DD-HHMM/
-    ./build.sh -r 25.12.7         # same for another OpenWrt release
+    ./build.sh -r 25.12.8         # same for another OpenWrt release
     ./build.sh --help
 
 Each run does the following:
 
-1. Fetches the release's `sha256sums` and its signature `sha256sums.asc` once, into `imagebuilder-dl/<version>-bcm2711/`. The source is the [target download folder](https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2711/) of that release. On every run it checks the signature with `gpgv` against the keys in [`keys/`](keys). If the signature is bad or from an unknown key, it deletes both files and stops.
+1. Fetches the release's `sha256sums` and its signature `sha256sums.asc` once, into `imagebuilder-dl/<version>-bcm2711/`. The source is the [target download folder](https://downloads.openwrt.org/releases/25.12.7/targets/bcm27xx/bcm2711/) of that release. On every run it checks the signature with `gpgv` against the keys in [`keys/`](keys). If the signature is bad or from an unknown key, it deletes both files and stops.
 2. Verifies the archive against `sha256sums`. It downloads the archive only if it is missing or corrupt. If a fresh download does not match, the run stops.
 3. Extracts the archive to `imagebuilder-<version>-bcm2711/` if that folder does not exist yet.
 4. Appends the Wi-Fi/BT-off, USB 2.0 host-mode and fan lines to the boot `config.txt` once, and builds squashfs images only.
@@ -250,13 +250,13 @@ To rebuild an old release, copy its `build-inputs/*` back into this folder, then
 
 The contents of this repository (`build.sh`, `files/` and the documentation) are licensed under the [GNU General Public License v2.0 only](LICENSE) (`SPDX-License-Identifier: GPL-2.0-only`), the same license as the OpenWrt core they plug into. The OpenWrt public key in [`keys/`](keys) is published by OpenWrt in [openwrt/keyring](https://github.com/openwrt/keyring) and is included unchanged, so that the release checksums can be verified.
 
-The images that `build.sh` produces are made of OpenWrt and its packages, which keep their own licenses, most of them GPL. If you publish those images, also make the matching source available. For an Image Builder build, that is the OpenWrt release you built from (for example [25.12.6](https://downloads.openwrt.org/releases/25.12.6/)) and its package feeds.
+The images that `build.sh` produces are made of OpenWrt and its packages, which keep their own licenses, most of them GPL. If you publish those images, also make the matching source available. For an Image Builder build, that is the OpenWrt release you built from (for example [25.12.7](https://downloads.openwrt.org/releases/25.12.7/)) and its package feeds.
 
 ## References
 
 - [Waveshare CM4-DUAL-ETH-MINI wiki](https://www.waveshare.com/wiki/CM4-DUAL-ETH-MINI) and [product page](https://www.waveshare.com/cm4-dual-eth-mini.htm)
 - [OpenWrt Image Builder](https://openwrt.org/docs/guide-user/additional-software/imagebuilder)
-- [OpenWrt bcm27xx target](https://openwrt.org/docs/techref/targets/bcm27xx) and [25.12.6 downloads](https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2711/)
+- [OpenWrt bcm27xx target](https://openwrt.org/docs/techref/targets/bcm27xx) and [25.12.7 downloads](https://downloads.openwrt.org/releases/25.12.7/targets/bcm27xx/bcm2711/)
 - [mwan3 multi-WAN](https://openwrt.org/docs/guide-user/network/wan/multiwan/mwan3)
 - [Smartphone USB tethering](https://openwrt.org/docs/guide-user/network/wan/smartphone.usb.tethering), [WWAN](https://openwrt.org/docs/guide-user/network/wan/wwan/start) and [QMI/MBIM dongles](https://openwrt.org/docs/guide-user/network/wan/wwan/ltedongle)
 - [SQM (Smart Queue Management)](https://openwrt.org/docs/guide-user/network/traffic-shaping/sqm)
