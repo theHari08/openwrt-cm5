@@ -14,7 +14,7 @@ Custom [OpenWrt](https://openwrt.org/) image for a Raspberry Pi CM4 with eMMC on
 | Login | LuCI over HTTPS with a self-signed certificate (HTTP redirects to it); no root password until set in LuCI. HDMI/USB keyboard and serial consoles ask for the root password too |
 | SSH | Off. Turn it on in LuCI after first boot (see [After installing](#after-installing)) |
 | SQM | [Cake](https://openwrt.org/docs/guide-user/network/traffic-shaping/sqm) set up on eth0 but disabled until you enter your line speeds |
-| Traffic stats | nlbwmon keeps its database in `/etc/nlbwmon` on flash, so per-device usage survives reboots and sysupgrades. It writes once an hour and stays small |
+| Traffic stats | nlbwmon keeps its database in `/etc/nlbwmon` on flash, so per-device usage survives reboots and sysupgrades. It writes every 12 hours to spare the eMMC (a power cut loses at most the last 12 hours) and stays small |
 | Traffic totals | vnstat counts daily and monthly traffic on eth0, br-lan and the backup uplinks (usb0, eth2, wwan0), which shows mobile data use. Its database is in `/etc/vnstat` on flash, saved hourly to spare the eMMC (a power cut loses at most the last hour of counts), and is kept across sysupgrades. LuCI -> Status -> vnStat Traffic Monitor |
 | Statistics graphs | collectd with LuCI -> Statistics: CPU, load, memory, temperature, overlay storage, the br-lan and eth0 interfaces, connections and ping (1.1.1.1). The SQM graph is off, see [After installing](#after-installing). Graph data is kept in RAM (`/tmp/rrd`) to spare the eMMC, so the graphs start fresh after a reboot. To keep them, set the data directory to a folder on a mounted drive in Statistics -> Setup |
 | Wake-on-LAN | Services -> Wake on LAN can wake a device on the lan by its MAC address |
@@ -175,6 +175,20 @@ Supported filesystems are ext2/3/4, f2fs, FAT, exFAT and NTFS. They are mounted 
 - **Unlabelled drives follow plug-in order.** Without a label or partition name, the same stick can be `usb0` today and `usb1` after a reboot. That is fine for copying files. For anything that depends on the path, label the drive, or add a mount point by UUID in LuCI (System -> Mount Points). A drive with an enabled mount point there is mounted by OpenWrt's `block-mount` instead and left alone here, so that is also the place for per-drive options such as `ro`, `uid`/`gid` or `umask`.
 - **Unmount before unplugging** to avoid losing data: `umount /mnt/Backup`, or the Unmount button in System -> Mount Points.
 - `logread | grep automount` shows what was mounted or skipped.
+
+## eMMC wear
+
+The image keeps routine writes to the eMMC low: system logs and statistics graphs stay in RAM, vnstat saves hourly (its maximum), nlbwmon saves every 12 hours, and there is no swap, Docker or DNS query log. To keep it that way:
+
+- **Put heavy writers on a USB drive,** using its `/mnt/<label>` path (see [USB storage](#usb-storage)): downloads, file shares, packet captures (`tcpdump -w /mnt/Backup/x.pcap`) and saved graphs (Statistics -> Setup, data directory of the RRDTool plugin). If the drive is missing, that path is on the eMMC, so check that it is mounted first.
+- **Do not add swap, Docker or DNS query logging** on the eMMC.
+
+Check the wear over SSH:
+
+    # life used: 0x01 is 0-10%, 0x02 is 10-20%, ...; pre_eol_info should be 0x01 (normal)
+    cat /sys/block/mmcblk0/device/life_time /sys/block/mmcblk0/device/pre_eol_info
+    # MB written since boot
+    awk '$3=="mmcblk0"{print $10*512/1000000 " MB"}' /proc/diskstats
 
 ## Tailscale
 

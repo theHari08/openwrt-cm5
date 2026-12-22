@@ -142,8 +142,8 @@ fi
 if [ -f /etc/config/nlbwmon ]; then
 	mkdir -p /etc/nlbwmon
 	uci set nlbwmon.@nlbwmon[0].database_directory='/etc/nlbwmon'
-	# a power cut loses at most the last hour, as with vnstat below
-	uci set nlbwmon.@nlbwmon[0].commit_interval='1h'
+	# twice a day to spare the eMMC; a power cut loses at most the last 12 hours
+	uci set nlbwmon.@nlbwmon[0].commit_interval='12h'
 	uci commit nlbwmon
 fi
 
@@ -152,9 +152,11 @@ fi
 if [ -f /etc/config/vnstat ] && [ -f /etc/vnstat.conf ]; then
 	mkdir -p /etc/vnstat
 	# save hourly instead of every 5 minutes to spare the eMMC (a power cut loses
-	# at most the last hour of counts; a clean shutdown saves everything)
+	# at most the last hour of counts; a clean shutdown saves everything). 60 is
+	# vnstat's maximum: it rejects a higher value and goes back to every 5 minutes
 	sed -i -e 's|^;*DatabaseDir .*|DatabaseDir "/etc/vnstat"|' \
-		-e 's|^;*SaveInterval .*|SaveInterval 60|' /etc/vnstat.conf
+		-e 's|^;*SaveInterval .*|SaveInterval 60|' \
+		-e 's|^;*OfflineSaveInterval .*|OfflineSaveInterval 60|' /etc/vnstat.conf
 	uci -q delete vnstat.@vnstat[0].interface
 	for dev in eth0 br-lan usb0 eth2 wwan0; do
 		uci add_list vnstat.@vnstat[0].interface="$dev"
