@@ -47,6 +47,16 @@ uci set network.lan.ipaddr='10.0.1.1'
 uci set network.lan.netmask='255.255.255.0'
 uci -q delete network.lan.ip6assign
 
+# The board's RTL8111H has no MAC address stored, so the kernel makes up a random one
+# (addr_assign_type 1) on every boot. Fix it to eth0's, marked as locally administered.
+if [ "$(cat /sys/class/net/eth1/addr_assign_type 2>/dev/null)" = 1 ]; then
+	. /lib/functions.sh
+	. /lib/functions/system.sh
+	uci set network.eth1_dev=device
+	uci set network.eth1_dev.name='eth1'
+	uci set network.eth1_dev.macaddr="$(macaddr_setbit_la "$(cat /sys/class/net/eth0/address)")"
+fi
+
 # --- wan on the CM4 1GbE port, USB uplinks as backups ---
 uci set network.wan=interface
 uci set network.wan.device='eth0'

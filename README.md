@@ -6,7 +6,7 @@ Custom [OpenWrt](https://openwrt.org/) image for a Raspberry Pi CM4 with eMMC on
 
 | Setting | Default |
 | --- | --- |
-| lan | eth1 (1GbE, RTL8111H on the CM4's PCIe link; board silk `LAN ETH1`), br-lan 10.0.1.1/24, DHCP .100-.249 |
+| lan | eth1 (1GbE, RTL8111H on the CM4's PCIe link; board silk `LAN ETH1`), br-lan 10.0.1.1/24, DHCP .100-.249. The RTL8111H has no MAC address of its own and would get a random one on every boot, so the image gives it a fixed one derived from eth0's |
 | wan | eth0 (1GbE, CM4 network port/GENET; board silk `WAN ETH0`), DHCP client, [mwan3](https://openwrt.org/docs/guide-user/network/wan/multiwan/mwan3) primary. It carries traffic about 10-15 s after the link comes up, once mwan3 has seen the internet (see [Backup uplinks](#backup-uplinks)) |
 | Backup uplinks | Used by mwan3 in this order when wan has no internet: `wanusb` = usb0 (Android USB tethering), `wanusbeth` = eth2 (iPhone USB tethering, a USB Ethernet adapter or an LTE stick in HiLink mode), `wwan` = an LTE modem in QMI or MBIM mode. See [Backup uplinks](#backup-uplinks) |
 | IPv6 | Off: wan6 exists with `auto=0`, no RA/DHCPv6 on lan |
@@ -187,8 +187,10 @@ Check the wear over SSH:
 
     # life used: 0x01 is 0-10%, 0x02 is 10-20%, ...; pre_eol_info should be 0x01 (normal)
     cat /sys/block/mmcblk0/device/life_time /sys/block/mmcblk0/device/pre_eol_info
-    # MB written since boot
-    awk '$3=="mmcblk0"{print $10*512/1000000 " MB"}' /proc/diskstats
+    # MB written to the overlay since boot
+    awk '$3=="loop0"{print $10*512/1000000 " MB"}' /proc/diskstats
+
+Do not read this from `mmcblk0`: the kernel also counts discarded (erased) space as writes there, about 31 GB when the first boot formats the overlay.
 
 ## Tailscale
 
