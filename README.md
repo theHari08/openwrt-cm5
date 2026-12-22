@@ -10,19 +10,19 @@ Custom [OpenWrt](https://openwrt.org/) image for a Raspberry Pi CM4 with eMMC on
 | wan | eth0 (1GbE, CM4 network port/GENET; board silk `WAN ETH0`), DHCP client, [mwan3](https://openwrt.org/docs/guide-user/network/wan/multiwan/mwan3) primary. It carries traffic about 10-15 s after the link comes up, once mwan3 has seen the internet (see [Backup uplinks](#backup-uplinks)) |
 | Backup uplinks | Used by mwan3 in this order when wan has no internet: `wanusb` = usb0 (Android USB tethering), `wanusbeth` = eth2 (iPhone USB tethering, a USB Ethernet adapter or an LTE stick in HiLink mode), `wwan` = an LTE modem in QMI or MBIM mode. See [Backup uplinks](#backup-uplinks) |
 | IPv6 | Off: wan6 exists with `auto=0`, no RA/DHCPv6 on lan |
-| Firewall | Normal router: wan, wan6 and all backup uplinks NATed, inbound rejected; manage from lan only |
-| Login | LuCI over HTTP; no root password until set in LuCI |
+| Firewall | Normal router: wan, wan6 and all backup uplinks NATed, inbound rejected; manage from lan (and the tailnet, once Tailscale runs) only |
+| Login | LuCI over HTTPS with a self-signed certificate (HTTP redirects to it); no root password until set in LuCI. HDMI/USB keyboard and serial consoles ask for the root password too |
 | SSH | Off. Turn it on in LuCI after first boot (see [After installing](#after-installing)) |
 | SQM | [Cake](https://openwrt.org/docs/guide-user/network/traffic-shaping/sqm) set up on eth0 but disabled until you enter your line speeds |
-| Traffic stats | nlbwmon keeps its database in `/etc/nlbwmon` on flash, so per-device usage survives reboots and sysupgrades. It writes once a day and stays small |
+| Traffic stats | nlbwmon keeps its database in `/etc/nlbwmon` on flash, so per-device usage survives reboots and sysupgrades. It writes once an hour and stays small |
 | Traffic totals | vnstat counts daily and monthly traffic on eth0, br-lan and the backup uplinks (usb0, eth2, wwan0), which shows mobile data use. Its database is in `/etc/vnstat` on flash, saved hourly to spare the eMMC (a power cut loses at most the last hour of counts), and is kept across sysupgrades. LuCI -> Status -> vnStat Traffic Monitor |
-| Statistics graphs | collectd with LuCI -> Statistics: CPU, memory, temperature, storage, interfaces, connections, ping and SQM. Graph data is kept in RAM (`/tmp/rrd`) to spare the eMMC, so the graphs start fresh after a reboot. To keep them, set the data directory to a folder on a mounted drive in Statistics -> Setup |
+| Statistics graphs | collectd with LuCI -> Statistics: CPU, load, memory, temperature, overlay storage, the br-lan and eth0 interfaces, connections and ping (1.1.1.1). The SQM graph is off, see [After installing](#after-installing). Graph data is kept in RAM (`/tmp/rrd`) to spare the eMMC, so the graphs start fresh after a reboot. To keep them, set the data directory to a folder on a mounted drive in Statistics -> Setup |
 | Wake-on-LAN | Services -> Wake on LAN can wake a device on the lan by its MAC address |
 | DNS | dnsmasq asks Cloudflare (1.1.1.1, 1.0.0.1) as well as the DNS servers the uplink hands out, so names still resolve while a backup uplink is in use |
 | Storage | USB drives are mounted automatically under their label (e.g. `/mnt/Backup`). See [USB storage](#usb-storage) |
 | Status LED | Green on with the wan link and blinking with wan traffic. Green blinking with the backup uplink's traffic when only a backup has internet. **Green slow blink (1 s on, 1 s off) when no uplink has internet.** Driven by mwan3's tracking ([`cm4-status-led`](files/usr/libexec/cm4-status-led)) via the CM4 `ACT` LED. The red LED is wired straight to 5V, so it is always on |
 | UPnP / NAT-PMP | Installed but off. Turn it on in Services -> UPnP IGD & PCP if a console or app needs it |
-| Tailscale | Installed but not started. See [Tailscale](#tailscale) |
+| Tailscale | Installed but not started. Once it runs, the tailnet can reach the router, the lan and the internet through it. See [Tailscale](#tailscale) |
 | Boot config | Wi-Fi and Bluetooth disabled (`dtoverlay=disable-wifi`, `dtoverlay=disable-bt`; [`dtoverlay`](https://www.raspberrypi.com/documentation/computers/config_txt.html)), the CM4's USB 2.0 OTG controller in host mode (`dtoverlay=dwc2,dr_mode=host`), and the board's PWM fan on GPIO19 (`dtoverlay=pwm-gpio-fan,fan_gpio=19`). The RTL8111H's PCIe Gen2 link is enabled by default |
 | USB ports | The board has one USB 2.0 Type-A port wired through a USB switch to the CM4's own USB 2.0 OTG controller, which is also what the USB-C port uses for flashing in BOOT mode. OpenWrt leaves that controller off, so the image turns it on in host mode with `dtoverlay=dwc2,dr_mode=host` and `kmod-usb-dwc2`. Without that, the Type-A port gives no power and sees nothing |
 | Reset button | The board's Reset button is a hardware reset; there is no software power button |
@@ -132,16 +132,24 @@ The eMMC is a new `usb` disk whose size matches your CM4's eMMC (16, 32 or 64 GB
 
 ### After installing
 
-1. Open http://10.0.1.1 and set the root password when LuCI asks for it.
+1. Open https://10.0.1.1, accept the warning about the self-signed certificate, and set the root password when LuCI asks for it. Do this before connecting other devices: until then anyone on the lan can log in.
 2. **SSH is off by default.** To use it, go to System -> Administration -> SSH Access, tick **Enable Instance**, then Save & Apply. Add your public key under SSH-Keys, and consider turning off password login once the key works.
-3. **HTTPS is optional.** LuCI serves plain HTTP by default. To force HTTPS, go to System -> Administration -> HTTP(S) Access and tick **Redirect to HTTPS**. The certificate is self-signed, so the browser warns once.
+3. **LuCI uses HTTPS.** HTTP redirects to it. To allow plain HTTP again, untick **Redirect to HTTPS** in System -> Administration -> HTTP(S) Access.
 4. If you use SSH and your PC knew an older host key, run `ssh-keygen -R 10.0.1.1`. The key changes after a fresh flash, `sysupgrade -n` or a factory reset.
 5. Check that `df -h /overlay` shows almost the whole eMMC (`dmesg | grep grow_rootfs` shows the grow, unless the hook rebooted once, in which case it was logged in the previous boot), and `mwan3 interfaces` shows wan online (it takes 10-15 s after the link comes up). Status -> Overview in LuCI shows the same.
 6. Optional: set up SQM in Network -> SQM QoS. Set download and upload to about 90% of your real line speed, tick Enable, then Save & Apply.
+7. Optional: once SQM is on, add its graph over SSH. With SQM off, the collector only logs errors, so it is not on by default:
+
+        uci set luci_statistics.sqm=collectd_exec_input
+        uci set luci_statistics.sqm.cmduser='nobody'
+        uci set luci_statistics.sqm.cmdgroup='nogroup'
+        uci set luci_statistics.sqm.cmdline='/usr/libexec/collectd/sqm_collectd.sh eth0 ifb4eth0'
+        uci set luci_statistics.collectd_exec.enable='1'
+        uci commit luci_statistics; /etc/init.d/luci_statistics restart
 
 ## Backup uplinks
 
-When wan stops reaching the internet, mwan3 moves traffic to the first backup uplink that is online and moves it back when wan recovers. It checks each uplink by pinging 1.1.1.1, 8.8.8.8 and 9.9.9.9 every 5 seconds. Every uplink starts offline (`initial_state 'offline'`, also added to an existing `/etc/config/mwan3` on sysupgrade by [`92-mwan3-initial-state`](files/etc/uci-defaults/92-mwan3-initial-state)) and is marked online only after 3 good checks in a row, so a replugged wan carries traffic again about 10-15 s after the link comes up, and a link that has DHCP but no internet never gets traffic. Each time wan goes offline or comes back, the router clears its connection table (`flush_conntrack`), so open connections reconnect straight away over the uplink now in use instead of hanging on the old one. A video call or download in progress restarts once at that moment. Status -> MultiWAN Manager in LuCI shows which uplink is in use. More on USB uplinks in the OpenWrt wiki: [smartphone USB tethering](https://openwrt.org/docs/guide-user/network/wan/smartphone.usb.tethering) and [WWAN](https://openwrt.org/docs/guide-user/network/wan/wwan/start).
+When wan stops reaching the internet, mwan3 moves traffic to the first backup uplink that is online and moves it back when wan recovers. It checks each uplink by pinging 1.1.1.1, 8.8.8.8 and 9.9.9.9 until two answer: every 5 seconds on wan, and every 30 seconds on a healthy backup to save mobile data (about 30 MB a month per backup). A backup that fails a check, or is coming up, is checked every 5 seconds. Every uplink starts offline (`initial_state 'offline'`, also added to an existing `/etc/config/mwan3` on sysupgrade by [`92-mwan3-initial-state`](files/etc/uci-defaults/92-mwan3-initial-state)) and is marked online only after 3 good checks in a row, so a replugged wan carries traffic again about 10-15 s after the link comes up, and a link that has DHCP but no internet never gets traffic. Each time wan goes offline or comes back, the router clears its connection table (`flush_conntrack`), so open connections reconnect straight away over the uplink now in use instead of hanging on the old one. A video call or download in progress restarts once at that moment. Status -> MultiWAN Manager in LuCI shows which uplink is in use. More on USB uplinks in the OpenWrt wiki: [smartphone USB tethering](https://openwrt.org/docs/guide-user/network/wan/smartphone.usb.tethering) and [WWAN](https://openwrt.org/docs/guide-user/network/wan/wwan/start).
 
 | Uplink | Device | What to plug in | Setup |
 | --- | --- | --- | --- |
@@ -173,7 +181,24 @@ Supported filesystems are ext2/3/4, f2fs, FAT, exFAT and NTFS. They are mounted 
 Tailscale is installed but does not run until you set it up, so it costs nothing for those who do not use it.
 
 1. In LuCI, go to System -> Startup, then Enable and Start `tailscale`. Or over SSH, run `/etc/init.d/tailscale enable && /etc/init.d/tailscale start`.
-2. Run `tailscale up` over SSH and open the login link it prints. The Tailscale page under Services can be used for the rest.
+2. Over SSH, run this and open the login link it prints:
+
+        tailscale up --accept-dns=false --advertise-routes=10.0.1.0/24 --advertise-exit-node
+
+3. In the [Tailscale admin console](https://login.tailscale.com/admin/machines), open the router's **Edit route settings** and approve the `10.0.1.0/24` route, plus the exit node if you want one. Also consider **Disable key expiry** for the router, or remote access stops when its key expires.
+
+From any device on your tailnet you can then open:
+
+| What | How |
+| --- | --- |
+| LuCI | `https://10.0.1.1` or the router's `100.x.y.z` address |
+| SSH | the same addresses, once SSH is turned on (see [After installing](#after-installing)) |
+| Devices on the lan | their normal `10.0.1.x` addresses. Linux clients need `tailscale up --accept-routes` |
+| The internet through this router | pick the router as exit node in the Tailscale app |
+
+Devices on the lan can also reach the tailnet by its `100.x.y.z` addresses. The remote device must not itself be on a network that uses `10.0.1.x`.
+
+[`90-router-defaults`](files/etc/uci-defaults/90-router-defaults) sets this up with a `tailscale` firewall zone that accepts everything, so **every device and user on your tailnet gets this access**. Set a strong root password, and limit who can connect with [Tailscale's access controls](https://tailscale.com/kb/1018/acls) if you share the tailnet.
 
 [`95-tailscale-autostart`](files/etc/uci-defaults/95-tailscale-autostart) runs on first boot and again after every sysupgrade. It keeps Tailscale enabled once its state file (`tailscale.settings.state_file`) exists, as the file is kept across sysupgrades, and off otherwise. Whether Tailscale is enabled is not itself kept, so to keep it off after a sysupgrade, also delete the state file.
 
@@ -188,10 +213,9 @@ Tailscale runs in iptables firewall mode (`tailscale.settings.fw_mode='iptables'
 
 If `logread | grep tailscaled` then shows `RULE_APPEND failed` and `ip route show table 52` is empty, nftables mode left its tables behind: stop Tailscale, check with `nft list table ip nat` (and `ip filter`, `ip6 nat`, `ip6 filter`) that they hold only `ts-*` chains, delete them with `nft delete table ip nat` and so on, and start it again.
 
-A fresh image does not let tailnet peers use the router yet:
+dnsmasq answers tailnet peers as well (`localservice '0'`), so the router can be their DNS server; the firewall still blocks DNS from the wan.
 
-- **Firewall:** allow Tailscale traffic first. In LuCI's Tailscale page (Services), use **Auto Configure Firewall**, or create a `tailscale` zone for `tailscale0` with input and forward rules. For an exit node, that zone also needs forwarding to wan.
-- **DNS for tailnet peers:** dnsmasq answers only local subnets by default (`localservice '1'`), so it refuses tailnet peers. To use the router as their DNS server, run `uci set dhcp.@dnsmasq[0].localservice='0'; uci commit dhcp; /etc/init.d/dnsmasq restart`. The firewall still blocks DNS from the wan. Or keep `localservice` and bind dnsmasq to the interfaces with `list interface` entries (`uci add_list dhcp.@dnsmasq[0].interface='lan'`, the same for `tailscale0`; dnsmasq reads only list entries there, not `option interface`).
+A box set up from an older image keeps its settings, so there use **Auto Configure Firewall** on LuCI's Tailscale page (Services). For an exit node also allow forwarding from the `tailscale` zone to wan, and for DNS run `uci set dhcp.@dnsmasq[0].localservice='0'; uci commit dhcp; /etc/init.d/dnsmasq restart`.
 
 ## Fan and RTC
 

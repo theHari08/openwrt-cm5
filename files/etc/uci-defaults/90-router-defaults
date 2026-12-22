@@ -19,7 +19,13 @@
 [ "$(uci -q get system.@system[0].cm4router_defaults)" = 1 ] && exit 0
 
 uci set system.@system[0].hostname='openwrt-cm4'
+# ask for the root password on HDMI/USB keyboard and serial too, not a free root shell
+uci set system.@system[0].ttylogin='1'
 uci commit system
+
+# --- LuCI over HTTPS only (self-signed certificate) ---
+uci set uhttpd.main.redirect_https='1'
+uci commit uhttpd
 
 # --- SSH off until the user enables it in LuCI ---
 uci set dropbear.@dropbear[0].enable='0'
@@ -92,6 +98,30 @@ if [ -n "$zone" ]; then
 	uci commit firewall
 fi
 
+# --- Tailscale: the tailnet may reach the router, the lan and (as an exit node) the
+# internet, and the lan may reach the tailnet. Same names as LuCI's "Auto Configure
+# Firewall" uses. No effect until Tailscale runs, as tailscale0 does not exist before ---
+uci set network.tailscale=interface
+uci set network.tailscale.proto='none'
+uci set network.tailscale.device='tailscale0'
+uci commit network
+uci set firewall.tailscale=zone
+uci set firewall.tailscale.name='tailscale'
+uci set firewall.tailscale.input='ACCEPT'
+uci set firewall.tailscale.output='ACCEPT'
+uci set firewall.tailscale.forward='ACCEPT'
+uci set firewall.tailscale.masq='1'
+uci set firewall.tailscale.mtu_fix='1'
+uci -q delete firewall.tailscale.network
+uci add_list firewall.tailscale.network='tailscale'
+for pair in lan:tailscale tailscale:lan tailscale:wan; do
+	fwd="fwd_${pair%:*}_${pair#*:}"
+	uci set firewall.$fwd=forwarding
+	uci set firewall.$fwd.src="${pair%:*}"
+	uci set firewall.$fwd.dest="${pair#*:}"
+done
+uci commit firewall
+
 # --- SQM (cake) on wan, off until the line speeds are set: LuCI -> Network -> SQM QoS ---
 if [ -f /etc/config/sqm ]; then
 	q="$(uci show sqm | sed -n "s/^sqm\.\([^.=]*\)=queue$/\1/p" | head -n1)"
@@ -112,6 +142,8 @@ fi
 if [ -f /etc/config/nlbwmon ]; then
 	mkdir -p /etc/nlbwmon
 	uci set nlbwmon.@nlbwmon[0].database_directory='/etc/nlbwmon'
+	# a power cut loses at most the last hour, as with vnstat below
+	uci set nlbwmon.@nlbwmon[0].commit_interval='1h'
 	uci commit nlbwmon
 fi
 
@@ -130,6 +162,20 @@ if [ -f /etc/config/vnstat ] && [ -f /etc/vnstat.conf ]; then
 	uci commit vnstat
 fi
 
+# --- statistics graphs: the stock config only has cpu, load, memory and br-lan on ---
+if [ -f /etc/config/luci_statistics ]; then
+	uci set luci_statistics.collectd_interface.Interfaces='br-lan eth0'
+	uci set luci_statistics.collectd_thermal.enable='1'
+	uci set luci_statistics.collectd_conntrack.enable='1'
+	uci set luci_statistics.collectd_ping.enable='1'
+	uci set luci_statistics.collectd_ping.Hosts='1.1.1.1'
+	uci set luci_statistics.collectd_df.enable='1'
+	# the stock device and tmpfs filters never match the overlay
+	uci -q delete luci_statistics.collectd_df.Devices
+	uci -q delete luci_statistics.collectd_df.FSTypes
+	uci commit luci_statistics
+fi
+
 # --- status LED: ACT shows the wan link and blinks with wan traffic ---
 uci set system.led_wan=led
 uci set system.led_wan.name='WAN'
@@ -144,6 +190,8 @@ uci -q del_list dhcp.@dnsmasq[0].server='1.1.1.1'
 uci -q del_list dhcp.@dnsmasq[0].server='1.0.0.1'
 uci add_list dhcp.@dnsmasq[0].server='1.1.1.1'
 uci add_list dhcp.@dnsmasq[0].server='1.0.0.1'
+# answer tailnet peers too, not only local subnets; the firewall blocks DNS from the wan
+uci set dhcp.@dnsmasq[0].localservice='0'
 uci commit dhcp
 
 # --- UPnP/NAT-PMP installed but off: LuCI -> Services -> UPnP IGD & PCP ---
